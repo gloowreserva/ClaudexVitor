@@ -1,4 +1,4 @@
-/* Gloow Base: protótipo local. Os dados ficam no localStorage do navegador. */
+/* Gloow Base: protótipo. Os dados ficam no localStorage do navegador de quem usa. */
 (() => {
 'use strict';
 
@@ -118,7 +118,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flush, 200);
 }
-function flush() { clearTimeout(saveTimer); localStorage.setItem(KEY, JSON.stringify(state)); }
+function flush() { clearTimeout(saveTimer); try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* navegador sem armazenamento: segue só na memória */ } }
 window.addEventListener('beforeunload', flush);
 const snapshot = () => JSON.stringify(state);
 const restore = (snap) => { state = JSON.parse(snap); flush(); render(); };
@@ -140,14 +140,29 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /* ───────── Rotas ───────── */
 function route() {
-  const p = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  const p = current.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   if (p[0] === 'pessoa' && findPerson(p[1])) return { type: 'person', id: p[1], tab: ['demandas', 'reunioes', 'anotacoes'].includes(p[2]) ? p[2] : 'demandas' };
   if (p[0] === 'pagina' && findPage(p[1]).page) return { type: 'doc', kind: 'page', id: p[1] };
   if (p[0] === 'nota' && findPerson(p[1])?.notes.some((n) => n.id === p[2])) return { type: 'doc', kind: 'note', personId: p[1], id: p[2] };
   return { type: 'home' };
 }
-function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
-window.addEventListener('hashchange', () => { render(); $('#main').scrollTop = 0; });
+// A tela atual fica numa variável; o endereço do navegador acompanha quando é possível.
+let current = location.hash;
+function go(hash) {
+  const changed = hash !== current;
+  current = hash;
+  if (changed) { try { history.pushState(null, '', hash); } catch (e) { /* frame sem histórico */ } }
+  render();
+  if (changed) $('#main').scrollTop = 0;
+}
+window.addEventListener('popstate', () => { current = location.hash; render(); });
+window.addEventListener('hashchange', () => { if (location.hash !== current) { current = location.hash; render(); } });
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[href^="#"]');
+  if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || a.dataset.act) return;
+  e.preventDefault();
+  go(a.getAttribute('href'));
+});
 
 const ui = { taskFilter: 'abertas' };
 
@@ -687,6 +702,7 @@ async function openSettings() {
     body: `<p>Tudo que a equipe escreve fica salvo neste navegador, neste computador. Para levar os dados para outro lugar ou guardar uma cópia, exporte um backup.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
         <button type="button" class="btn ghost" id="exp">Exportar backup</button>
+        <button type="button" class="btn ghost" id="copy-bk">Copiar backup</button>
         <label class="btn ghost" for="imp" style="cursor:pointer">Importar backup</label>
         <input type="file" id="imp" accept="application/json,.json" hidden>
       </div>`,
@@ -709,6 +725,12 @@ document.addEventListener('click', (e) => {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     toast('Backup exportado');
   }
+});
+document.addEventListener('click', (e) => {
+  if (e.target.id !== 'copy-bk') return;
+  navigator.clipboard.writeText(JSON.stringify(state, null, 2))
+    .then(() => toast('Backup copiado. Cole num arquivo .json para guardar.'))
+    .catch(() => toast('O navegador bloqueou a cópia. Use Exportar backup.'));
 });
 document.addEventListener('change', (e) => {
   if (e.target.id !== 'imp' || !e.target.files[0]) return;
