@@ -230,26 +230,52 @@ kbd {
 .field textarea { min-height: 90px; resize: vertical; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
-/* ───────── Reloginho ───────── */
+/* ───────── Reloginho (rodinhas estilo alarme) ───────── */
 .clock { position: relative; }
 .clock-btn { display: flex; align-items: center; gap: 8px; height: 100%; min-height: 40px; text-align: left; color: var(--tinta-2); cursor: pointer; }
 .clock-btn.has { color: var(--tinta); font-weight: 650; }
 .clock-btn svg { color: var(--lavanda); }
 .clock-pop {
-  position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; width: 284px; padding: 12px;
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; width: 244px; padding: 12px 12px 10px;
   background: var(--branco); border-radius: var(--r-lg);
   box-shadow: 0 16px 40px rgba(84, 30, 60, .18), 0 0 0 1px var(--linha);
 }
 .field .clock-pop { left: 0; right: auto; }
-.clock-label { margin: 2px 2px 6px; font-size: 12.5px; font-weight: 650; color: var(--tinta-2); }
-.hours { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-bottom: 10px; }
-.mins { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
-.clock-pop button { height: 34px; border-radius: 8px; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.clock-pop button:hover { background: var(--rosa-claro); }
-.clock-pop button.on { background: var(--rosa-forte); color: var(--branco); }
-.clock-foot { display: flex; justify-content: space-between; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--linha); }
-.clock-foot button { padding: 0 12px; color: var(--tinta-2); }
+.wheel-title { margin: 0 4px 6px; font-size: 13px; font-weight: 650; color: var(--tinta-2); }
+.wheels { position: relative; display: flex; align-items: center; justify-content: center; gap: 2px; height: 200px; }
+.wheels::before {
+  content: ""; position: absolute; left: 8px; right: 8px; top: 80px; height: 40px;
+  border-radius: 12px; background: var(--rosa-claro);
+}
+.wheel {
+  position: relative; width: 78px; height: 200px; overflow-y: auto;
+  scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none;
+  perspective: 500px;
+  -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+  mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+}
+.wheel::-webkit-scrollbar { display: none; }
+.wheel:focus-visible { outline: 2px solid var(--lavanda); outline-offset: -2px; border-radius: 12px; }
+.wheel-pad { height: 80px; }
+.wheel-item {
+  height: 40px; display: grid; place-items: center; scroll-snap-align: center;
+  font-family: var(--display); font-size: 23px; font-weight: 600; color: var(--tinta-2);
+  font-variant-numeric: tabular-nums; cursor: pointer; user-select: none;
+}
+.wheel-item.on { color: var(--tinta); font-weight: 750; }
+.wheel-colon { position: relative; font-family: var(--display); font-size: 23px; font-weight: 750; padding-bottom: 3px; }
+.clock-foot { display: flex; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--linha); }
+.clock-foot button { height: 34px; padding: 0 12px; border-radius: 8px; font-size: 13.5px; font-weight: 600; color: var(--tinta-2); }
+.clock-foot button:hover { background: var(--rosa-claro); }
 .clock-foot .ok { color: var(--rosa-forte); }
+
+/* setinha de voltar */
+.back-btn {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; margin-right: 4px; border-radius: 50%;
+  background: rgba(255, 255, 255, .8); border: 1px solid var(--linha-forte); color: var(--tinta);
+}
+.back-btn:hover { background: var(--branco); border-color: var(--rosa); text-decoration: none !important; }
+.back-btn svg { width: 18px; height: 18px; stroke-width: 2.2; }
 
 /* ───────── Demandas ───────── */
 .add-row { display: flex; gap: 8px; margin-bottom: 14px; }

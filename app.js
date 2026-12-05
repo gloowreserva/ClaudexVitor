@@ -76,6 +76,7 @@ const ICONS = {
   db: '<ellipse cx="12" cy="6.5" rx="7" ry="2.8"/><path d="M5 6.5v11c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-11M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/>',
   pin: '<path d="M9 3h6l-1 6 4 3v2H6v-2l4-3z" /><path d="M12 14v7"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  back: '<path d="m14.5 6-6 6 6 6"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   team: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M16.5 14.2c2.3.2 3.7 1.8 4 4.3"/>',
 };
@@ -422,7 +423,7 @@ function viewDoc(r) {
   const { doc, folder, person } = docFor(r);
   const isNote = r.kind === 'note';
   const crumbs = isNote
-    ? `<a href="#/pessoa/${person.id}">${esc(person.name)}</a><span>/</span><a href="#/pessoa/${person.id}/anotacoes">Anotações</a>`
+    ? `<a class="back-btn" href="#/pessoa/${person.id}/anotacoes" aria-label="Voltar para as anotações de ${esc(person.name)}" title="Voltar">${icon('back')}</a><a href="#/pessoa/${person.id}">${esc(person.name)}</a><span>/</span><a href="#/pessoa/${person.id}/anotacoes">Anotações</a>`
     : `<span>${esc(folder.name)}</span>`;
   const tools = [
     ['bold', '<b>B</b>', 'Negrito (Ctrl B)'], ['italic', '<i>I</i>', 'Itálico (Ctrl I)'], ['strikeThrough', '<s>S</s>', 'Riscado'], 'sep',
@@ -846,36 +847,75 @@ const actions = {
     closeClocks();
     if (open) return;
     const input = $('input', wrap);
-    let [h, m] = (input.value || ':').split(':');
+    const ROW = 40;
+    const [h0, m0] = (input.value || '09:00').split(':');
+    const hours = Array.from({ length: 24 }, (_, i) => pad(i));
+    const mins = Array.from({ length: 60 }, (_, i) => pad(i));
+    const wheel = (items, cur, label, key) => `<div class="wheel" data-w="${key}" tabindex="0" role="listbox" aria-label="${label}">
+      <div class="wheel-pad"></div>${items.map((x) => `<div class="wheel-item${x === cur ? ' on' : ''}" role="option" data-v="${x}" aria-selected="${x === cur}">${x}</div>`).join('')}<div class="wheel-pad"></div></div>`;
     const pop = document.createElement('div');
-    pop.className = 'clock-pop';
+    pop.className = 'clock-pop wheel-pop';
     pop.setAttribute('role', 'dialog');
     pop.setAttribute('aria-label', 'Escolher horário');
-    const draw = () => {
-      pop.innerHTML = `<div class="clock-label">Hora</div>
-        <div class="hours">${Array.from({ length: 24 }, (_, i) => pad(i)).map((x) => `<button type="button" data-h="${x}" class="${x === h ? 'on' : ''}">${Number(x)}h</button>`).join('')}</div>
-        <div class="clock-label">Minutos</div>
-        <div class="mins">${['00', '15', '30', '45'].map((x) => `<button type="button" data-m="${x}" class="${h && x === m ? 'on' : ''}">:${x}</button>`).join('')}</div>
-        <div class="clock-foot"><button type="button" data-clear>Sem horário</button><button type="button" data-ok class="ok">Pronto</button></div>`;
-    };
+    pop.innerHTML = `<div class="wheel-title">${esc(el.getAttribute('aria-label'))}</div>
+      <div class="wheels">${wheel(hours, h0, 'Hora', 'h')}<span class="wheel-colon" aria-hidden="true">:</span>${wheel(mins, m0, 'Minutos', 'm')}</div>
+      <div class="clock-foot"><button type="button" data-clear>Sem horário</button><button type="button" data-ok class="ok">Pronto</button></div>`;
+    wrap.append(pop);
+    el.setAttribute('aria-expanded', 'true');
+
+    const wheels = $$('.wheel', pop);
+    const val = { h: h0, m: m0 };
+    let ready = false;
     const set = (v) => {
       input.value = v;
       el.classList.toggle('has', !!v);
       $('span', el).textContent = v ? fmtTime(v) : el.getAttribute('aria-label');
     };
-    draw();
+    // efeito de rodinha: itens longe do centro giram e somem
+    const paint = (w) => {
+      const center = w.scrollTop + w.clientHeight / 2;
+      $$('.wheel-item', w).forEach((it) => {
+        const d = (it.offsetTop + ROW / 2 - center) / ROW;
+        it.style.transform = `rotateX(${Math.max(-70, Math.min(70, -d * 22))}deg)`;
+        it.style.opacity = Math.max(0.18, 1 - Math.abs(d) * 0.3);
+      });
+    };
+    wheels.forEach((w) => {
+      const key = w.dataset.w;
+      const items = $$('.wheel-item', w);
+      w.scrollTop = items.findIndex((it) => it.dataset.v === val[key]) * ROW;
+      paint(w);
+      let t;
+      w.addEventListener('scroll', () => {
+        paint(w);
+        const i = Math.max(0, Math.min(items.length - 1, Math.round(w.scrollTop / ROW)));
+        const v = items[i].dataset.v;
+        if (v !== val[key]) {
+          items.forEach((it) => { const on = it === items[i]; it.classList.toggle('on', on); it.setAttribute('aria-selected', on); });
+          val[key] = v;
+        }
+        clearTimeout(t);
+        t = setTimeout(() => { if (ready) set(`${val.h}:${val.m}`); }, 80);
+      }, { passive: true });
+      w.addEventListener('click', (e) => {
+        const it = e.target.closest('.wheel-item');
+        if (it) w.scrollTo({ top: items.indexOf(it) * ROW, behavior: 'smooth' });
+      });
+      w.addEventListener('keydown', (e) => {
+        const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 5, PageUp: -5 }[e.key];
+        if (step) { e.preventDefault(); w.scrollTo({ top: w.scrollTop + step * ROW, behavior: 'smooth' }); }
+        if (e.key === 'Enter') { e.preventDefault(); set(`${val.h}:${val.m}`); closeClocks(); el.focus(); }
+      });
+    });
+    requestAnimationFrame(() => { ready = true; });
     pop.addEventListener('click', (e) => {
       e.stopPropagation();
       const b = e.target.closest('button');
       if (!b) return;
-      if (b.dataset.h) { h = b.dataset.h; m = m || '00'; set(`${h}:${m}`); draw(); $(`[data-m="${m}"]`, pop)?.focus(); return; }
-      if (b.dataset.m) { m = b.dataset.m; h = h || '09'; set(`${h}:${m}`); closeClocks(); el.focus(); return; }
-      if ('clear' in b.dataset) set('');
+      set('clear' in b.dataset ? '' : `${val.h}:${val.m}`);
       closeClocks(); el.focus();
     });
-    wrap.append(pop);
-    el.setAttribute('aria-expanded', 'true');
-    ($('.on', pop) || $('[data-h="09"]', pop)).focus();
+    wheels[0].focus();
   },
   filter: (el) => { ui.taskFilter = el.dataset.f; render(); },
   'toggle-task': (el) => {
