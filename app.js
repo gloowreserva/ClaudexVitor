@@ -27,18 +27,26 @@ function dayLabel(iso) {
   if (d === -1) return 'Ontem';
   return `Dia ${dayNum(iso)}`;
 }
-const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
-// Opções do campo "Dia": os próximos 31 dias, mostrando só o dia (e o dia da semana para ajudar)
-function dayOptions(selected, { empty } = {}) {
-  const days = Array.from({ length: 31 }, (_, i) => addDays(i));
-  if (selected && !days.includes(selected)) days.unshift(selected);
-  const label = (iso) => {
-    const dd = dayDiff(iso);
-    const wd = DIAS_CURTOS[new Date(`${iso}T12:00`).getDay()];
-    return dd === 0 ? `Hoje, dia ${dayNum(iso)}` : dd === 1 ? `Amanhã, dia ${dayNum(iso)}` : `${wd}, dia ${dayNum(iso)}`;
-  };
-  return (empty ? `<option value="">${empty}</option>` : '') + days.map((iso) => `<option value="${iso}"${iso === selected ? ' selected' : ''}>${label(iso)}</option>`).join('');
+const pad = (n) => String(n).padStart(2, '0');
+const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+// Dia digitado ("21") vira a próxima data com esse dia: ainda este mês, ou no mês seguinte se já passou.
+function resolveDay(value, keepIso) {
+  const n = parseInt(String(value).replace(/\D/g, ''), 10);
+  if (!n || n < 1 || n > 31) return null;
+  if (keepIso && dayNum(keepIso) === n) return keepIso;
+  const t = new Date();
+  const start = n < t.getDate() ? 1 : 0;
+  for (let i = start; i < start + 12; i++) {
+    const d = new Date(t.getFullYear(), t.getMonth() + i, n);
+    if (d.getDate() === n) return isoOf(d);
+  }
+  return null;
 }
+const dayField = (name, value = '', extra = '') => `<input class="input day" name="${name}" value="${value}" inputmode="numeric" maxlength="2" placeholder="Dia" autocomplete="off" ${extra}>`;
+const clockField = (name, value = '', label = 'Horário') => `<div class="clock">
+  <input type="hidden" name="${name}" value="${value}">
+  <button type="button" class="input clock-btn${value ? ' has' : ''}" data-act="clock-open" aria-haspopup="dialog" aria-expanded="false" aria-label="${label}">${icon('clock')}<span>${value ? fmtTime(value) : label}</span></button>
+</div>`;
 const isLate = (t) => !t.done && !!t.due && (dayDiff(t.due) < 0 || (dayDiff(t.due) === 0 && !!t.time && t.time < nowHHMM()));
 function relTime(ts) {
   const s = (now() - ts) / 1000;
@@ -68,6 +76,7 @@ const ICONS = {
   db: '<ellipse cx="12" cy="6.5" rx="7" ry="2.8"/><path d="M5 6.5v11c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-11M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/>',
   pin: '<path d="M9 3h6l-1 6 4 3v2H6v-2l4-3z" /><path d="M12 14v7"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   team: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M16.5 14.2c2.3.2 3.7 1.8 4 4.3"/>',
 };
 const SPARKLE = '<path d="M12 0C12.7 7 17 11.3 24 12 17 12.7 12.7 17 12 24 11.3 17 7 12.7 0 12 7 11.3 11.3 7 12 0Z"/>';
@@ -338,8 +347,8 @@ function panelTasks(p) {
   return `
     <form class="add-row" data-form="add-task" data-id="${p.id}">
       <input class="input" name="title" placeholder="Nova demanda" aria-label="Nova demanda" autocomplete="off" required>
-      <select class="input day" name="due" aria-label="Dia da entrega (opcional)">${dayOptions('', { empty: 'Dia' })}</select>
-      <input class="input time" type="time" name="time" aria-label="Até que horas (opcional)" title="Até que horas">
+      ${dayField('due', '', 'aria-label="Dia da entrega (opcional)" title="Dia da entrega, ex.: 21"')}
+      ${clockField('time', '', 'Até que horas')}
       <button class="btn primary">${icon('plus')}Adicionar</button>
     </form>
     <div class="seg" role="group" aria-label="Filtrar demandas">
@@ -635,15 +644,18 @@ async function meetingForm(p, m) {
     body: `
       <div class="field"><label for="mt">Assunto</label><input id="mt" value="${esc(m?.title || '')}" placeholder="Ex.: Alinhamento de conteúdo" required maxlength="100" autocomplete="off"></div>
       <div class="field-row">
-        <div class="field"><label for="md">Dia</label><select id="md" class="input" required>${dayOptions(m?.date || todayISO())}</select></div>
-        <div class="field"><label for="mh">Hora</label><input id="mh" type="time" value="${m?.time || ''}"></div>
+        <div class="field"><label for="md">Dia</label>${dayField('md', m ? dayNum(m.date) : '', 'id="md" placeholder="Ex.: 21" required')}</div>
+        <div class="field"><label>Hora</label>${clockField('mh', m?.time || '', 'Escolher hora')}</div>
       </div>
       <div class="field"><label for="mw">Com quem (opcional)</label><input id="mw" value="${esc(m?.with || '')}" placeholder="Ex.: equipe de design" maxlength="80" autocomplete="off"></div>
       <div class="field"><label for="ma">Pauta (opcional)</label><textarea id="ma" placeholder="O que vai ser conversado">${esc(m?.agenda || '')}</textarea></div>`,
     actions: [{ label: 'Cancelar' }, { label: m ? 'Salvar' : 'Agendar', kind: 'primary', submit: true, onClick: (d) => {
-      const title = $('#mt', d).value.trim(); const date = $('#md', d).value;
-      if (!title || !date) return false;
-      return { title, date, time: $('#mh', d).value, with: $('#mw', d).value.trim(), agenda: $('#ma', d).value.trim() };
+      const title = $('#mt', d).value.trim();
+      const dayInput = $('#md', d);
+      const date = resolveDay(dayInput.value, m?.date);
+      if (!title) return false;
+      if (!date) { dayInput.setCustomValidity('Digite um dia entre 1 e 31'); dayInput.reportValidity(); dayInput.addEventListener('input', () => dayInput.setCustomValidity(''), { once: true }); return false; }
+      return { title, date, time: $('input[name=mh]', d).value, with: $('#mw', d).value.trim(), agenda: $('#ma', d).value.trim() };
     } }],
   });
   if (!res) return;
@@ -828,6 +840,43 @@ const actions = {
     toast(r.kind === 'note' ? 'Anotação apagada' : 'Página apagada', snap);
   },
 
+  'clock-open': (el) => {
+    const wrap = el.closest('.clock');
+    const open = $('.clock-pop', wrap);
+    closeClocks();
+    if (open) return;
+    const input = $('input', wrap);
+    let [h, m] = (input.value || ':').split(':');
+    const pop = document.createElement('div');
+    pop.className = 'clock-pop';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', 'Escolher horário');
+    const draw = () => {
+      pop.innerHTML = `<div class="clock-label">Hora</div>
+        <div class="hours">${Array.from({ length: 24 }, (_, i) => pad(i)).map((x) => `<button type="button" data-h="${x}" class="${x === h ? 'on' : ''}">${Number(x)}h</button>`).join('')}</div>
+        <div class="clock-label">Minutos</div>
+        <div class="mins">${['00', '15', '30', '45'].map((x) => `<button type="button" data-m="${x}" class="${h && x === m ? 'on' : ''}">:${x}</button>`).join('')}</div>
+        <div class="clock-foot"><button type="button" data-clear>Sem horário</button><button type="button" data-ok class="ok">Pronto</button></div>`;
+    };
+    const set = (v) => {
+      input.value = v;
+      el.classList.toggle('has', !!v);
+      $('span', el).textContent = v ? fmtTime(v) : el.getAttribute('aria-label');
+    };
+    draw();
+    pop.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.h) { h = b.dataset.h; m = m || '00'; set(`${h}:${m}`); draw(); $(`[data-m="${m}"]`, pop)?.focus(); return; }
+      if (b.dataset.m) { m = b.dataset.m; h = h || '09'; set(`${h}:${m}`); closeClocks(); el.focus(); return; }
+      if ('clear' in b.dataset) set('');
+      closeClocks(); el.focus();
+    });
+    wrap.append(pop);
+    el.setAttribute('aria-expanded', 'true');
+    ($('.on', pop) || $('[data-h="09"]', pop)).focus();
+  },
   filter: (el) => { ui.taskFilter = el.dataset.f; render(); },
   'toggle-task': (el) => {
     const t = findPerson(el.dataset.p).tasks.find((x) => x.id === el.dataset.id);
@@ -883,7 +932,11 @@ document.addEventListener('submit', (e) => {
   if (!title) return;
   const p = findPerson(form.dataset.id);
   const time = form.time.value || '';
-  const due = form.due.value || (time ? todayISO() : '');
+  let due = '';
+  if (form.due.value.trim()) {
+    due = resolveDay(form.due.value);
+    if (!due) { toast('Digite um dia entre 1 e 31, por exemplo 21.'); form.due.focus(); return; }
+  } else if (time) due = todayISO();
   p.tasks.push({ id: uid(), title, due, time, done: false, created: now(), doneAt: null });
   if (ui.taskFilter === 'concluidas') ui.taskFilter = 'abertas';
   save(); render();
@@ -897,6 +950,13 @@ document.addEventListener('focusout', (e) => {
   if (!v) { e.target.textContent = t.title; return; }
   if (v !== t.title) { t.title = v; save(); renderSidebar(); }
 });
+function closeClocks() {
+  $$('.clock-pop').forEach((pop) => { pop.parentElement.querySelector('.clock-btn')?.setAttribute('aria-expanded', 'false'); pop.replaceWith(); });
+}
+document.addEventListener('click', (e) => { if (!e.target.closest('.clock')) closeClocks(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('.clock-pop')) { e.preventDefault(); e.stopPropagation(); const b = $('.clock-pop').parentElement.querySelector('.clock-btn'); closeClocks(); b?.focus(); }
+}, true);
 function closeSidebar() { $('#sidebar').classList.remove('open'); $('.scrim').classList.remove('show'); }
 
 render();

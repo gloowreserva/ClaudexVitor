@@ -230,11 +230,32 @@ kbd {
 .field textarea { min-height: 90px; resize: vertical; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
+/* ───────── Reloginho ───────── */
+.clock { position: relative; }
+.clock-btn { display: flex; align-items: center; gap: 8px; height: 100%; min-height: 40px; text-align: left; color: var(--tinta-2); cursor: pointer; }
+.clock-btn.has { color: var(--tinta); font-weight: 650; }
+.clock-btn svg { color: var(--lavanda); }
+.clock-pop {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; width: 284px; padding: 12px;
+  background: var(--branco); border-radius: var(--r-lg);
+  box-shadow: 0 16px 40px rgba(84, 30, 60, .18), 0 0 0 1px var(--linha);
+}
+.field .clock-pop { left: 0; right: auto; }
+.clock-label { margin: 2px 2px 6px; font-size: 12.5px; font-weight: 650; color: var(--tinta-2); }
+.hours { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-bottom: 10px; }
+.mins { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.clock-pop button { height: 34px; border-radius: 8px; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.clock-pop button:hover { background: var(--rosa-claro); }
+.clock-pop button.on { background: var(--rosa-forte); color: var(--branco); }
+.clock-foot { display: flex; justify-content: space-between; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--linha); }
+.clock-foot button { padding: 0 12px; color: var(--tinta-2); }
+.clock-foot .ok { color: var(--rosa-forte); }
+
 /* ───────── Demandas ───────── */
 .add-row { display: flex; gap: 8px; margin-bottom: 14px; }
 .add-row .input:first-child { flex: 1; }
-.add-row .day { width: 170px; color: var(--tinta-2); }
-.add-row .time { width: 120px; color: var(--tinta-2); }
+.add-row .day { width: 76px; text-align: center; }
+.add-row .clock { width: 150px; }
 select.input { appearance: none; padding-right: 32px; cursor: pointer;
   background: var(--branco) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236B5A70' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 10px center/16px no-repeat; }
 .field select.input:focus, select.input:focus { outline: none; border-color: var(--lavanda); box-shadow: 0 0 0 3px var(--lavanda-claro); }
@@ -401,6 +422,7 @@ dialog.modal {
   box-shadow: 0 24px 60px rgba(84, 30, 60, .22), 0 0 0 1px var(--linha);
 }
 dialog.modal.wide { width: min(620px, calc(100vw - 32px)); }
+dialog.modal:not(.search) { overflow: visible; }
 dialog.modal::backdrop { background: rgba(60, 28, 52, .28); backdrop-filter: blur(2px); }
 @media (prefers-reduced-motion: no-preference) {
   dialog.modal[open] { animation: rise .18s ease-out; }
@@ -475,7 +497,8 @@ dialog.search { width: min(620px, calc(100vw - 24px)); margin-top: 12vh; }
   .avatar.xl { width: 60px; height: 60px; font-size: 26px; }
   .add-row { flex-wrap: wrap; }
   .add-row .input:first-child { flex-basis: 100%; }
-  .add-row .day, .add-row .time { flex: 1; width: auto; }
+  .add-row .day { flex: 0 0 76px; }
+  .add-row .clock { flex: 1; width: auto; }
   .sparkles { transform: scale(.7); transform-origin: top right; right: 0; }
   .task .icon-btn, .meet .actions .icon-btn, .row-actions { opacity: 1; }
 }
