@@ -14,15 +14,32 @@ const DIAS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quint
 
 const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const dayDiff = (iso) => Math.round((Date.parse(iso) - Date.parse(todayISO())) / 864e5);
-const fmtDay = (iso) => { const [, m, d] = iso.split('-').map(Number); return `${d} ${MESES[m - 1]}`; };
-function dueLabel(iso) {
-  if (!iso) return '';
+const DIAS_CURTOS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const dayNum = (iso) => Number(iso.split('-')[2]);
+const fmtDay = (iso) => `dia ${dayNum(iso)}`;
+const fmtTime = (t) => { if (!t) return ''; const [h, m] = t.split(':'); return `${Number(h)}h${m === '00' ? '' : m}`; };
+const nowHHMM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+// "Hoje", "Amanhã", "Ontem" ou "Dia 6"
+function dayLabel(iso) {
   const d = dayDiff(iso);
   if (d === 0) return 'Hoje';
   if (d === 1) return 'Amanhã';
   if (d === -1) return 'Ontem';
-  return fmtDay(iso);
+  return `Dia ${dayNum(iso)}`;
 }
+const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+// Opções do campo "Dia": os próximos 31 dias, mostrando só o dia (e o dia da semana para ajudar)
+function dayOptions(selected, { empty } = {}) {
+  const days = Array.from({ length: 31 }, (_, i) => addDays(i));
+  if (selected && !days.includes(selected)) days.unshift(selected);
+  const label = (iso) => {
+    const dd = dayDiff(iso);
+    const wd = DIAS_CURTOS[new Date(`${iso}T12:00`).getDay()];
+    return dd === 0 ? `Hoje, dia ${dayNum(iso)}` : dd === 1 ? `Amanhã, dia ${dayNum(iso)}` : `${wd}, dia ${dayNum(iso)}`;
+  };
+  return (empty ? `<option value="">${empty}</option>` : '') + days.map((iso) => `<option value="${iso}"${iso === selected ? ' selected' : ''}>${label(iso)}</option>`).join('');
+}
+const isLate = (t) => !t.done && !!t.due && (dayDiff(t.due) < 0 || (dayDiff(t.due) === 0 && !!t.time && t.time < nowHHMM()));
 function relTime(ts) {
   const s = (now() - ts) / 1000;
   if (s < 60) return 'agora mesmo';
@@ -129,7 +146,7 @@ const findPage = (id) => { for (const f of state.folders) { const p = f.pages.fi
 function stats(p) {
   const total = p.tasks.length;
   const done = p.tasks.filter((t) => t.done).length;
-  const late = p.tasks.filter((t) => !t.done && t.due && dayDiff(t.due) < 0).length;
+  const late = p.tasks.filter(isLate).length;
   const held = p.meetings.filter((m) => m.done).length;
   const upcoming = p.meetings.filter((m) => !m.done).length;
   return { total, done, open: total - done, late, held, upcoming, pct: total ? Math.round((done / total) * 100) : 0 };
@@ -311,7 +328,7 @@ function panelTasks(p) {
   const f = ui.taskFilter;
   const open = p.tasks.filter((t) => !t.done);
   const done = p.tasks.filter((t) => t.done);
-  const byDue = (a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.created - b.created;
+  const byDue = (a, b) => `${a.due || '9999'}${a.time || '99'}`.localeCompare(`${b.due || '9999'}${b.time || '99'}`) || a.created - b.created;
   const list = f === 'abertas' ? open.sort(byDue) : f === 'concluidas' ? done.sort((a, b) => b.doneAt - a.doneAt) : [...open.sort(byDue), ...done];
   const empties = {
     abertas: p.tasks.length ? ['Nada pendente', 'Todas as demandas foram concluídas. Adicione uma nova quando aparecer.'] : ['Nenhuma demanda ainda', 'Escreva acima o que precisa ser feito e aperte Enter.'],
@@ -321,7 +338,8 @@ function panelTasks(p) {
   return `
     <form class="add-row" data-form="add-task" data-id="${p.id}">
       <input class="input" name="title" placeholder="Nova demanda" aria-label="Nova demanda" autocomplete="off" required>
-      <input class="input" type="date" name="due" aria-label="Prazo (opcional)">
+      <select class="input day" name="due" aria-label="Dia da entrega (opcional)">${dayOptions('', { empty: 'Dia' })}</select>
+      <input class="input time" type="time" name="time" aria-label="Até que horas (opcional)" title="Até que horas">
       <button class="btn primary">${icon('plus')}Adicionar</button>
     </form>
     <div class="seg" role="group" aria-label="Filtrar demandas">
@@ -329,11 +347,13 @@ function panelTasks(p) {
     </div>
     ${list.length ? `<ul class="task-list">${list.map((t) => {
       const d = t.due ? dayDiff(t.due) : null;
-      const cls = !t.done && d !== null ? (d < 0 ? ' late' : d === 0 ? ' today' : '') : '';
+      const late = isLate(t);
+      const cls = late ? ' late' : !t.done && d === 0 ? ' today' : '';
+      const label = t.due ? `${late ? `Atrasada, ${dayLabel(t.due).toLowerCase()}` : dayLabel(t.due)}${t.time ? `, até ${fmtTime(t.time)}` : ''}` : '';
       return `<li class="task${t.done ? ' done' : ''}" data-id="${t.id}">
         <button class="check" data-act="toggle-task" data-p="${p.id}" data-id="${t.id}" aria-pressed="${!!t.done}" aria-label="${t.done ? 'Reabrir' : 'Concluir'}: ${esc(t.title)}">${icon('check')}</button>
         <span class="task-title" contenteditable="plaintext-only" spellcheck="false" data-edit="task" data-p="${p.id}" data-id="${t.id}" role="textbox" aria-label="Título da demanda">${esc(t.title)}</span>
-        ${t.due ? `<span class="due${cls}" title="Prazo">${d !== null && d < 0 && !t.done ? 'Atrasada, ' + fmtDay(t.due) : dueLabel(t.due)}</span>` : ''}
+        ${t.due ? `<span class="due${cls}" title="Prazo">${label}</span>` : ''}
         <button class="icon-btn sm" data-act="del-task" data-p="${p.id}" data-id="${t.id}" aria-label="Apagar demanda">${icon('trash')}</button>
       </li>`;
     }).join('')}</ul>` : `<div class="empty"><h3>${empties[f][0]}</h3><p>${empties[f][1]}</p></div>`}`;
@@ -343,11 +363,11 @@ function panelMeetings(p) {
   const up = p.meetings.filter((m) => !m.done).sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
   const held = p.meetings.filter((m) => m.done).sort((a, b) => `${b.date}${b.time}`.localeCompare(`${a.date}${a.time}`));
   const card = (m) => {
-    const [, mo, da] = m.date.split('-').map(Number);
-    const dd = dayDiff(m.date);
-    const when = [dd === 0 ? 'Hoje' : dd === 1 ? 'Amanhã' : dd === -1 ? 'Ontem' : fmtDay(m.date), m.time && `às ${m.time}`].filter(Boolean).join(' ');
+    const da = dayNum(m.date);
+    const wd = DIAS_CURTOS[new Date(`${m.date}T12:00`).getDay()].toLowerCase();
+    const when = `${dayLabel(m.date)}${m.time ? `, às ${fmtTime(m.time)}` : ''}`;
     return `<article class="meet${m.done ? ' done' : ''}">
-      <div class="meet-date" aria-hidden="true"><b>${da}</b><span>${MESES[mo - 1]}</span></div>
+      <div class="meet-date" aria-hidden="true"><b>${da}</b><span>${wd}</span></div>
       <div class="meet-body">
         <h4>${esc(m.title)}</h4>
         <div class="meet-when">${when}${m.with ? `, com ${esc(m.with)}` : ''}</div>
@@ -615,7 +635,7 @@ async function meetingForm(p, m) {
     body: `
       <div class="field"><label for="mt">Assunto</label><input id="mt" value="${esc(m?.title || '')}" placeholder="Ex.: Alinhamento de conteúdo" required maxlength="100" autocomplete="off"></div>
       <div class="field-row">
-        <div class="field"><label for="md">Data</label><input id="md" type="date" value="${m?.date || todayISO()}" required></div>
+        <div class="field"><label for="md">Dia</label><select id="md" class="input" required>${dayOptions(m?.date || todayISO())}</select></div>
         <div class="field"><label for="mh">Hora</label><input id="mh" type="time" value="${m?.time || ''}"></div>
       </div>
       <div class="field"><label for="mw">Com quem (opcional)</label><input id="mw" value="${esc(m?.with || '')}" placeholder="Ex.: equipe de design" maxlength="80" autocomplete="off"></div>
@@ -637,8 +657,8 @@ function openSearch() {
   if ($('dialog.search')) return;
   const items = [
     ...state.people.map((p) => ({ g: 'Pessoas', emoji: avatar(p), t: p.name, s: 'Perfil', href: `#/pessoa/${p.id}` })),
-    ...state.people.flatMap((p) => p.tasks.map((t) => ({ g: 'Demandas', emoji: t.done ? '✅' : '⬜', t: t.title, s: `${p.name}${t.due ? `, prazo ${fmtDay(t.due)}` : ''}`, href: `#/pessoa/${p.id}/demandas` }))),
-    ...state.people.flatMap((p) => p.meetings.map((m) => ({ g: 'Reuniões', emoji: '📅', t: m.title, s: `${p.name}, ${fmtDay(m.date)}${m.time ? ` às ${m.time}` : ''}`, body: `${m.agenda || ''} ${m.with || ''}`, href: `#/pessoa/${p.id}/reunioes` }))),
+    ...state.people.flatMap((p) => p.tasks.map((t) => ({ g: 'Demandas', emoji: t.done ? '✅' : '⬜', t: t.title, s: `${p.name}${t.due ? `, entrega ${fmtDay(t.due)}${t.time ? ` até ${fmtTime(t.time)}` : ''}` : ''}`, href: `#/pessoa/${p.id}/demandas` }))),
+    ...state.people.flatMap((p) => p.meetings.map((m) => ({ g: 'Reuniões', emoji: '📅', t: m.title, s: `${p.name}, ${fmtDay(m.date)}${m.time ? ` às ${fmtTime(m.time)}` : ''}`, body: `${m.agenda || ''} ${m.with || ''}`, href: `#/pessoa/${p.id}/reunioes` }))),
     ...state.people.flatMap((p) => p.notes.map((n) => ({ g: 'Anotações', emoji: '📝', t: n.title || 'Anotação sem título', s: `Anotações de ${p.name}`, body: plainText(n.html), href: `#/nota/${p.id}/${n.id}` }))),
     ...state.folders.flatMap((f) => f.pages.map((pg) => ({ g: 'Páginas', emoji: pg.icon, t: pg.title || 'Sem título', s: f.name, body: plainText(pg.html), href: `#/pagina/${pg.id}` }))),
   ];
@@ -862,7 +882,9 @@ document.addEventListener('submit', (e) => {
   const title = form.title.value.trim();
   if (!title) return;
   const p = findPerson(form.dataset.id);
-  p.tasks.push({ id: uid(), title, due: form.due.value || '', done: false, created: now(), doneAt: null });
+  const time = form.time.value || '';
+  const due = form.due.value || (time ? todayISO() : '');
+  p.tasks.push({ id: uid(), title, due, time, done: false, created: now(), doneAt: null });
   if (ui.taskFilter === 'concluidas') ui.taskFilter = 'abertas';
   save(); render();
   $('[data-form="add-task"] input[name=title]').focus();
