@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gloow Base</title>
+  <link rel="icon" href="assets/logo.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <button class="icon-btn" data-act="toggle-sidebar" aria-label="Abrir menu">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <img src="assets/logo.png" alt="" class="topbar-logo">
+      <span class="topbar-name">Gloow Base</span>
+      <button class="icon-btn" data-act="search" aria-label="Buscar">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+      </button>
+    </header>
+    <aside class="sidebar" id="sidebar" aria-label="Menu"></aside>
+    <div class="scrim" data-act="toggle-sidebar"></div>
+    <main class="main" id="main" tabindex="-1"></main>
+  </div>
+  <div class="toast-area" id="toasts" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
