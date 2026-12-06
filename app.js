@@ -1,5 +1,5 @@
 /* Gloow Base: gestão de demandas da equipe Gloow.
-   Protótipo: os dados ficam no localStorage do navegador de quem usa. */
+   Protótipo: os dados ficam no navegador de quem usa (IndexedDB, com localStorage de reserva). */
 (() => {
 'use strict';
 
@@ -82,6 +82,7 @@ const ICONS = {
   bolt: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
   star: '<path d="M12 3.5 14.6 9l6 .6-4.5 4 1.3 5.9L12 16.4 6.6 19.5l1.3-5.9-4.5-4 6-.6z"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  upload: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -225,14 +226,50 @@ function migrate(d) {
 }
 
 let state;
-function load() {
-  try { const raw = localStorage.getItem(KEY); if (raw) return migrate(JSON.parse(raw)); } catch (e) { /* sem armazenamento ou dados corrompidos */ }
+// IndexedDB aguenta centenas de MB (o localStorage só uns 5 MB). Sem ele, cai no localStorage.
+let db = null;
+function openDB() {
+  return new Promise((res) => {
+    try {
+      const rq = indexedDB.open('gloow-base', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => res(null);
+      rq.onblocked = () => res(null);
+    } catch (e) { res(null); }
+  });
+}
+function dbGet(key) {
+  return new Promise((res) => {
+    try { const rq = db.transaction('kv').objectStore('kv').get(key); rq.onsuccess = () => res(rq.result ?? null); rq.onerror = () => res(null); } catch (e) { res(null); }
+  });
+}
+async function load() {
+  db = await openDB();
+  let raw = db ? await dbGet('state') : null;
+  if (!raw) { try { raw = localStorage.getItem(KEY); } catch (e) { /* sem armazenamento */ } }
+  try { if (raw) return migrate(JSON.parse(raw)); } catch (e) { /* dados corrompidos */ }
   return seed();
 }
 let saveTimer;
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 200); }
-function flush() { clearTimeout(saveTimer); try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* segue só na memória */ } }
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 400); }
+function flush() {
+  clearTimeout(saveTimer);
+  if (!state) return;
+  const json = JSON.stringify(state);
+  const toLocal = () => { try { localStorage.setItem(KEY, json); } catch (e) { warnFull(); } };
+  if (!db) { toLocal(); return; }
+  try {
+    const tx = db.transaction('kv', 'readwrite');
+    tx.objectStore('kv').put(json, 'state');
+    tx.oncomplete = () => { try { localStorage.removeItem(KEY); } catch (e) { /* ok */ } };
+    tx.onerror = toLocal;
+  } catch (e) { toLocal(); }
+}
+let warned = false;
+function warnFull() { if (warned) return; warned = true; toast('O navegador não deixou salvar tudo. Exporte um backup em Dados e backup.'); }
 window.addEventListener('beforeunload', flush);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 const snapshot = () => JSON.stringify(state);
 const restore = (snap) => { state = JSON.parse(snap); flush(); render(); };
 
@@ -240,7 +277,21 @@ const findPerson = (id) => state.people.find((p) => p.id === id);
 const findSector = (id) => state.sectors.find((s) => s.id === id);
 const findFront = (sec, id) => sec?.fronts.find((f) => f.id === id);
 const findTask = (id) => state.tasks.find((t) => t.id === id);
-const findPage = (id) => { for (const f of state.folders) { const p = f.pages.find((x) => x.id === id); if (p) return { page: p, folder: f }; } return {}; };
+// Páginas podem ter subpáginas (page.children). Devolve a página, a pasta, a lista onde ela está e os ancestrais.
+function findPage(id) {
+  const walk = (list, folder, parent, path) => {
+    for (const p of list) {
+      if (p.id === id) return { page: p, folder, parent, list, path };
+      if (p.children?.length) { const r = walk(p.children, folder, p, [...path, p]); if (r) return r; }
+    }
+    return null;
+  };
+  for (const f of state.folders) { const r = walk(f.pages, f, null, []); if (r) return r; }
+  return {};
+}
+const countPages = (list) => list.reduce((a, p) => a + 1 + countPages(p.children || []), 0);
+function eachPage(list, fn, path = []) { list.forEach((p) => { fn(p, path); if (p.children?.length) eachPage(p.children, fn, [...path, p]); }); }
+const newPage = (title = '') => ({ id: uid(), icon: '📄', title, html: '', updated: now(), children: [], open: false });
 const me = () => findPerson(state.me);
 
 const isLate = (t) => t.status !== 'done' && !!t.due && (dayDiff(t.due) < 0 || (dayDiff(t.due) === 0 && !!t.time && t.time < nowHHMM()));
@@ -440,6 +491,16 @@ function renderSidebar(r = route()) {
     return `<a class="nav-item${act(active && !r.front)}" href="#/setor/${s.id}"><span class="dot" style="--c:${s.color}"></span><span class="grow">${esc(s.name)}</span>${open ? `<span class="count">${open}</span>` : ''}</a>
       ${active ? s.fronts.map((f) => `<a class="nav-item sub${act(r.front === f.id)}" href="#/setor/${s.id}/${f.id}"><span class="grow">${esc(f.name)}</span></a>`).join('') : ''}`;
   }).join('');
+  const activePath = new Set(r.kind === 'page' ? (findPage(r.id).path || []).map((p) => p.id) : []);
+  const LIMIT = 150;
+  const pageTree = (list, d) => list.slice(0, LIMIT).map((p) => {
+    const kids = p.children?.length || 0;
+    const open = kids && (p.open || activePath.has(p.id));
+    return `<a class="nav-item sub pg${act(r.kind === 'page' && r.id === p.id)}" href="#/pagina/${p.id}" style="--d:${d}">
+      ${kids ? `<span class="tw${open ? ' open' : ''}" role="button" tabindex="0" data-act="toggle-page" data-id="${p.id}" aria-label="${open ? 'Recolher' : 'Mostrar'} subpáginas de ${esc(p.title || 'Sem título')}" aria-expanded="${!!open}">${icon('chev')}</span>` : '<span class="tw none"></span>'}
+      <span class="emoji">${p.icon}</span><span class="grow">${esc(p.title || 'Sem título')}</span></a>
+      ${open ? pageTree(p.children, d + 1) : ''}`;
+  }).join('') + (list.length > LIMIT ? `<div class="folder-empty" style="--d:${d}">e mais ${list.length - LIMIT} páginas (use a busca)</div>` : '');
   const folders = state.folders.map((f) => `
     <div class="folder${f.open ? ' open' : ''}">
       <div class="nav-item folder-row" role="button" tabindex="0" data-act="toggle-folder" data-id="${f.id}" aria-expanded="${f.open}">
@@ -449,7 +510,7 @@ function renderSidebar(r = route()) {
           <button class="icon-btn sm" data-act="edit-folder" data-id="${f.id}" aria-label="Editar pasta ${esc(f.name)}">${icon('more')}</button>
         </span>
       </div>
-      ${f.open ? (f.pages.length ? f.pages.map((p) => `<a class="nav-item sub${act(r.kind === 'page' && r.id === p.id)}" href="#/pagina/${p.id}"><span class="emoji">${p.icon}</span><span class="grow">${esc(p.title || 'Sem título')}</span></a>`).join('') : '<div class="folder-empty">Nenhuma página ainda</div>') : ''}
+      ${f.open ? (f.pages.length ? pageTree(f.pages, 0) : '<div class="folder-empty">Nenhuma página ainda</div>') : ''}
     </div>`).join('');
 
   $('#sidebar').innerHTML = `
@@ -465,7 +526,7 @@ function renderSidebar(r = route()) {
       ${sectors}
     </div>
     <div class="side-section">
-      <div class="side-head"><span>Páginas</span><button class="icon-btn sm" data-act="add-folder" aria-label="Nova pasta">${icon('plus')}</button></div>
+      <div class="side-head"><span>Páginas</span><span><button class="icon-btn sm" data-act="import-notion" aria-label="Importar do Notion" title="Importar do Notion">${icon('upload')}</button><button class="icon-btn sm" data-act="add-folder" aria-label="Nova pasta" title="Nova pasta">${icon('plus')}</button></span></div>
       ${folders}
     </div>
     <div class="side-foot">
@@ -677,7 +738,8 @@ function viewDoc(r) {
   const isNote = r.kind === 'note';
   const crumbs = isNote
     ? `<a class="back-btn" href="#/pessoa/${person.id}/anotacoes" aria-label="Voltar para as anotações de ${esc(person.name)}" title="Voltar">${icon('back')}</a><a href="#/pessoa/${person.id}">${esc(person.name)}</a><span>/</span><a href="#/pessoa/${person.id}/anotacoes">Anotações</a>`
-    : `<span>${esc(folder.name)}</span>`;
+    : [`<span>${esc(folder.name)}</span>`, ...findPage(r.id).path.map((p) => `<a href="#/pagina/${p.id}">${esc(p.title || 'Sem título')}</a>`)].join('<span>/</span>');
+  const kids = isNote ? [] : (doc.children || []);
   const tools = [['bold', '<b>B</b>', 'Negrito (Ctrl B)'], ['italic', '<i>I</i>', 'Itálico (Ctrl I)'], ['strikeThrough', '<s>S</s>', 'Riscado'], 'sep',
     ['h2', 'Título', 'Título'], ['h3', 'Subtítulo', 'Subtítulo'], ['p', 'Texto', 'Texto normal'], 'sep',
     ['ul', '• Lista', 'Lista'], ['ol', '1. Lista', 'Lista numerada'], ['check', '☑ Checklist', 'Checklist'], ['quote', '❝ Citação', 'Citação']];
@@ -688,7 +750,10 @@ function viewDoc(r) {
     <div class="doc-meta"><span id="edited">Editado ${relTime(doc.updated)}</span><span class="spacer"></span>
       ${isNote ? `<span class="swatches" role="group" aria-label="Cor da anotação">${NOTE_COLORS.map(([n, c]) => `<button class="swatch${doc.color === c ? ' on' : ''}" style="--sw:${c}" data-act="note-color" data-c="${c}" aria-label="${n}" aria-pressed="${doc.color === c}"></button>`).join('')}</span>
         <button class="btn ghost small" data-act="pin-note" aria-pressed="${!!doc.pinned}">${icon('pin')}${doc.pinned ? 'Desafixar' : 'Fixar'}</button>` : ''}
+      ${isNote ? '' : `<button class="btn ghost small" data-act="add-subpage">${icon('plus')}Subpágina</button>`}
       <button class="btn danger small" data-act="del-doc">${icon('trash')}Apagar</button></div>
+    ${kids.length ? `<details class="subpages" ${kids.length <= 12 ? 'open' : ''}><summary>${plural(kids.length, 'subpágina', 'subpáginas')}</summary>
+      <div class="subpage-list">${kids.map((p) => `<a href="#/pagina/${p.id}"><span class="emoji">${p.icon}</span><span class="grow">${esc(p.title || 'Sem título')}</span>${p.children?.length ? `<span class="count">${countPages(p.children)}</span>` : ''}</a>`).join('')}</div></details>` : ''}
     <div class="ed-toolbar" role="toolbar" aria-label="Formatação">${tools.map((t) => (t === 'sep' ? '<span class="sep"></span>' : `<button type="button" data-cmd="${t[0]}" title="${t[2]}" aria-label="${t[2]}">${t[1]}</button>`)).join('')}</div>
     <div class="editor" contenteditable="true" data-placeholder="Comece a escrever…" role="textbox" aria-multiline="true" aria-label="Conteúdo">${doc.html}</div>
   </div>`;
@@ -710,7 +775,22 @@ function setupEditor(r) {
       const b = n?.nodeType === 1 ? n.closest('h2, h3, blockquote') : n?.parentElement?.closest('h2, h3, blockquote');
       if (b && !b.textContent.replace(/​/g, '').trim()) document.execCommand('formatBlock', false, '<p>');
     }
-    doc.html = editor.innerHTML; checkEmpty(); touch();
+    doc.html = editor.innerHTML; delete doc.text; checkEmpty(); touch();
+  });
+  // Colar do Notion, Google Docs ou de um texto em Markdown mantém títulos, listas, checklists e tabelas.
+  editor.addEventListener('paste', (e) => {
+    const dt = e.clipboardData;
+    if (!dt || !window.GloowNotion) return;
+    const N = window.GloowNotion;
+    const html = dt.getData('text/html');
+    const text = dt.getData('text/plain');
+    let out = html ? N.sanitizeHtml(html) : '';
+    if (!out.replace(/<[^>]+>/g, '').trim() && text && N.looksMarkdown(text)) out = N.mdToHtml(text);
+    if (!out.replace(/<[^>]+>/g, '').trim()) return;
+    e.preventDefault();
+    document.execCommand('insertHTML', false, out);
+    unwrapLists();
+    doc.html = editor.innerHTML; delete doc.text; checkEmpty(); touch();
   });
   editor.addEventListener('keydown', (e) => {
     if (e.key !== ' ') return;
@@ -1154,7 +1234,7 @@ function openSearch() {
     ...state.people.map((p) => ({ g: 'Pessoas', ic: avatar(p), t: p.name, s: 'Perfil', href: `#/pessoa/${p.id}` })),
     ...state.people.flatMap((p) => p.meetings.map((m) => ({ g: 'Reuniões', ic: icon('calendar'), t: m.title, s: `${p.name}, ${fmtDay(m.date)}${m.time ? ` às ${fmtTime(m.time)}` : ''}`, body: `${m.agenda || ''} ${m.with || ''}`, href: `#/pessoa/${p.id}/reunioes` }))),
     ...state.people.flatMap((p) => p.notes.map((n) => ({ g: 'Anotações', ic: icon('note'), t: n.title || 'Anotação sem título', s: `Anotações de ${p.name}`, body: plainText(n.html), href: `#/nota/${p.id}/${n.id}` }))),
-    ...state.folders.flatMap((f) => f.pages.map((pg) => ({ g: 'Páginas', ic: pg.icon, t: pg.title || 'Sem título', s: f.name, body: plainText(pg.html), href: `#/pagina/${pg.id}` }))),
+    ...state.folders.flatMap((f) => { const out = []; eachPage(f.pages, (pg, path) => out.push({ g: 'Páginas', ic: pg.icon, t: pg.title || 'Sem título', s: [f.name, ...path.map((x) => x.title)].join(' / '), body: pg.text ?? (pg.text = plainText(pg.html)), href: `#/pagina/${pg.id}` })); return out; }),
   ];
   const dlg = document.createElement('dialog');
   dlg.className = 'modal search';
@@ -1169,7 +1249,7 @@ function openSearch() {
   const snippet = (body, q) => { const i = fold(body).indexOf(q); if (i < 0) return null; const st = Math.max(0, i - 30); return (st ? '…' : '') + hl(body.slice(st, i + q.length + 50), q); };
   function update() {
     const q = fold(input.value.trim());
-    list = q ? items.filter((x) => fold(x.t).includes(q) || (x.body && fold(x.body).includes(q)) || (x.g === 'Demandas' && fold(x.s).includes(q))).slice(0, 40)
+    list = q ? items.filter((x) => fold(x.t).includes(q) || (x.body && fold(x.body).includes(q)) || (x.g === 'Demandas' && fold(x.s).includes(q))).slice(0, 60)
       : items.filter((x) => x.g === 'Setores' || x.g === 'Pessoas').slice(0, 10);
     sel = 0;
     if (!list.length) { out.innerHTML = `<li class="none">Nada encontrado para "${esc(input.value)}". Tente outra palavra.</li>`; return; }
@@ -1200,17 +1280,212 @@ function openSearch() {
   update();
 }
 
+/* Importar do Notion */
+const fmtBytes = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
+function openNotionImport() {
+  const N = window.GloowNotion;
+  if (!N) { toast('O importador não carregou. Recarregue a página.'); return; }
+  modal({
+    title: 'Importar do Notion',
+    wide: true,
+    body: `<div id="nimp">
+      <ol class="steps">
+        <li>No Notion, abra a página principal, clique em <b>•••</b> no canto de cima e em <b>Exportar</b>.</li>
+        <li>Escolha <b>Markdown e CSV</b>, ligue <b>Incluir subpáginas</b> e <b>Criar pastas para subpáginas</b>. Em conteúdo, escolha <b>sem arquivos e imagens</b>: a exportação fica muito menor.</li>
+        <li>Descompacte o .zip. Se vierem vários .zip, descompacte todos dentro da mesma pasta.</li>
+        <li>Escolha essa pasta aqui. O Gloow Base lê só os textos e as tabelas; imagens e anexos ficam de fora.</li>
+      </ol>
+      <label class="btn primary" for="nfolder" style="cursor:pointer">${icon('folder')}Escolher pasta</label>
+      <input type="file" id="nfolder" webkitdirectory directory multiple hidden>
+      <div id="nstage" aria-live="polite"></div>
+    </div>`,
+    actions: [{ label: 'Fechar' }],
+  });
+  const box = $('#nimp');
+  const stage = $('#nstage');
+  let plan = null;
+  $('#nfolder').addEventListener('change', async (e) => {
+    const files = e.target.files;
+    if (!files?.length) return;
+    stage.innerHTML = '<p class="muted">Lendo a pasta…</p>';
+    try { plan = await N.analyze(files); } catch (err) { stage.innerHTML = '<p class="warn">Não consegui ler essa pasta. Tente de novo ou escolha a pasta descompactada.</p>'; return; }
+    if (!plan.pages.length && !plan.tables.length) {
+      stage.innerHTML = plan.zips
+        ? '<p class="warn">Essa pasta só tem arquivos .zip. Descompacte cada um dentro da mesma pasta e escolha a pasta de novo.</p>'
+        : '<p class="warn">Não achei páginas do Notion aqui (arquivos .md ou .csv). Confira se exportou em Markdown e CSV.</p>';
+      return;
+    }
+    const secOpts = (t) => `<option value="new">Criar setor "${esc(t.name)}"</option>${state.sectors.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}<option value="">Sem setor</option>`;
+    const colNames = (t) => Object.entries(t.cols).filter(([k]) => k !== 'title').map(([k, i]) => `<span class="chip">${{ status: 'Status', assignee: 'Responsável', due: 'Prazo', sector: 'Setor', priority: 'Prioridade', desc: 'Descrição', done: 'Feito' }[k]}: ${esc(t.header[i])}</span>`).join('');
+    const d = new Date();
+    stage.innerHTML = `<div class="nsum">
+        <div><b>${plan.pages.length.toLocaleString('pt-BR')}</b><span>páginas</span></div>
+        <div><b>${plan.tables.length}</b><span>${plan.tables.length === 1 ? 'tabela' : 'tabelas'}</span></div>
+        <div><b>${fmtBytes(plan.textBytes)}</b><span>de texto</span></div>
+        ${plan.skippedCount ? `<div><b>${plan.skippedCount.toLocaleString('pt-BR')}</b><span>imagens e anexos ignorados (${fmtBytes(plan.skippedBytes)})</span></div>` : ''}
+      </div>
+      ${plan.zips ? '<p class="warn">Ainda tem arquivo .zip nessa pasta. O que estiver dentro dele não entra; descompacte se tiver mais páginas lá.</p>' : ''}
+      ${plan.textBytes > 150e6 ? '<p class="warn">É muito texto para um navegador. Se ficar lento, importe por partes (uma página principal de cada vez).</p>' : ''}
+      ${plan.tables.length ? `<h3 class="nh">Tabelas</h3><div class="ntables">${plan.tables.map((t, i) => `<div class="ntable">
+          <div class="nt-head"><b>${esc(t.name)}</b><span class="muted">${plural(t.rows.length, 'linha', 'linhas')}</span></div>
+          <div class="nt-cols">${colNames(t) || '<span class="muted">Sem colunas de tarefa reconhecidas</span>'}</div>
+          <div class="nt-opts">
+            <select class="input" data-tmode="${i}" aria-label="Como importar ${esc(t.name)}">
+              <option value="demandas" ${t.mode === 'demandas' ? 'selected' : ''}>Virar demandas</option>
+              <option value="tabela" ${t.mode === 'tabela' ? 'selected' : ''}>Página com tabela</option>
+              <option value="skip">Não importar</option>
+            </select>
+            <select class="input" data-tsector="${i}" aria-label="Setor das demandas de ${esc(t.name)}" ${t.mode === 'demandas' ? '' : 'hidden'}>${secOpts(t)}</select>
+          </div></div>`).join('')}</div>` : ''}
+      <div class="field"><label for="nname">Nome da pasta no Gloow Base</label><input id="nname" value="Notion (importado em ${d.getDate()} ${MESES[d.getMonth()]})" maxlength="60" autocomplete="off"></div>
+      <div class="nprog" hidden><div class="bar"><span></span></div><p class="muted">Importando…</p></div>
+      <button type="button" class="btn primary" id="ngo">Importar agora</button>`;
+    $$('[data-tmode]', stage).forEach((sel) => sel.addEventListener('change', () => { $(`[data-tsector="${sel.dataset.tmode}"]`, stage).hidden = sel.value !== 'demandas'; }));
+    $('#ngo', stage).addEventListener('click', async () => {
+      plan.tables.forEach((t, i) => { t.mode = $(`[data-tmode="${i}"]`, stage).value; t.sector = $(`[data-tsector="${i}"]`, stage).value; });
+      const name = $('#nname', stage).value.trim() || 'Notion';
+      $('#ngo', stage).disabled = true;
+      $$('select, input', box).forEach((x) => { x.disabled = true; });
+      const prog = $('.nprog', stage); prog.hidden = false;
+      const bar = $('.bar span', prog); const txt = $('p', prog);
+      try {
+        const res = await importNotion(plan, name, (done, total) => { bar.style.width = `${Math.round((done / total) * 100)}%`; txt.textContent = `Lendo páginas: ${done.toLocaleString('pt-BR')} de ${total.toLocaleString('pt-BR')}`; });
+        box.closest('dialog').close();
+        go(res.first ? `#/pagina/${res.first}` : '#/demandas');
+        toast(`Importado: ${[res.pages && plural(res.pages, 'página', 'páginas'), res.tasks && plural(res.tasks, 'demanda', 'demandas')].filter(Boolean).join(' e ') || 'nada novo'}`, res.snap);
+      } catch (err) {
+        console.error(err);
+        txt.textContent = 'Algo deu errado no meio da importação. Nada foi alterado. Tente de novo.';
+        $('#ngo', stage).disabled = false;
+      }
+    });
+  });
+}
+
+async function importNotion(plan, folderName, onProgress) {
+  const N = window.GloowNotion;
+  const read = await N.readPages(plan, onProgress);
+  const { nodes, tableParent } = N.buildTree(read, plan.tables);
+  const tables = new Map(plan.tables.map((t) => [t.base, t]));
+  const kept = (n) => !n.tableKey || tables.get(n.tableKey).mode === 'tabela';
+  const t0 = now();
+  // ids primeiro, para os links internos
+  nodes.forEach((n) => { if (kept(n)) n.page = { id: uid(), icon: '📄', title: n.title, html: '', updated: t0, children: [], open: false }; });
+  plan.tables.forEach((t) => { if (t.mode === 'tabela') t.page = { id: uid(), icon: '🗂️', title: t.name, html: '', updated: t0, children: [], open: false }; });
+  const targetOf = (key) => { const n = nodes.get(key); if (n?.page) return n.page; const t = tables.get(key); return t?.page || null; };
+  const order = new Map();
+  const ctxFor = (key) => ({ link: (href) => {
+    const k = N.resolveLink(key, href);
+    const p = k && targetOf(k);
+    if (!p) return '';
+    if (!order.has(p.id)) order.set(p.id, order.size);
+    return `#/pagina/${p.id}`;
+  } });
+  const propsTable = (props) => (props.length ? `<table><tbody>${props.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>` : '');
+  nodes.forEach((n) => {
+    if (!n.page) return;
+    n.page.html = propsTable(n.props) + N.mdToHtml(n.md, ctxFor(n.key));
+    n.page.text = N.htmlToText(n.page.html).slice(0, 20000);
+  });
+  // onde cada página fica: na página-mãe guardada mais próxima
+  const parentOf = (start) => {
+    let cur = start;
+    for (let guard = 0; guard < 500 && cur; guard++) {
+      if (cur.parentKey) { const p = nodes.get(cur.parentKey); if (p.page) return p.page; cur = p; continue; }
+      if (cur.tableKey) {
+        const t = tables.get(cur.tableKey);
+        if (t.page) return t.page;
+        const tp = tableParent.get(t.base);
+        if (!tp) return null;
+        const p = nodes.get(tp); if (p.page) return p.page; cur = p; continue;
+      }
+      return null;
+    }
+    return null;
+  };
+  const roots = [];
+  const place = (page, parent) => (parent ? parent.children : roots).push(page);
+  nodes.forEach((n) => { if (n.page) place(n.page, parentOf(n)); });
+  plan.tables.forEach((t) => { if (!t.page) return; const tp = tableParent.get(t.base); const n = tp && nodes.get(tp); place(t.page, n ? (n.page || parentOf(n)) : null); });
+
+  // tabelas: conteúdo da página com tabela
+  plan.tables.forEach((t) => {
+    if (!t.page) return;
+    const byTitle = new Map();
+    nodes.forEach((n) => { if (n.tableKey === t.base && n.page) byTitle.set(fold(n.title), n.page); });
+    const cell = (c, i, row) => {
+      if (i === t.cols.title) { const p = byTitle.get(fold(row[i] || '')); return p ? `<a href="#/pagina/${p.id}">${esc(c)}</a>` : esc(c); }
+      return esc(c);
+    };
+    t.page.html = `<table><thead><tr>${t.header.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${t.rows.map((row) => `<tr>${t.header.map((_, i) => `<td>${cell(row[i] || '', i, row)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    t.page.text = N.htmlToText(t.page.html).slice(0, 20000);
+    // linhas na ordem da tabela
+    const pos = new Map(t.rows.map((r, i) => [fold(r[t.cols.title] || ''), i]));
+    t.page.children.sort((a, b) => (pos.get(fold(a.title)) ?? 1e9) - (pos.get(fold(b.title)) ?? 1e9));
+  });
+  // subpáginas na ordem em que aparecem no texto da mãe
+  const sortKids = (list) => { list.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9)); list.forEach((p) => p.children.length && !p.icon.startsWith('🗂') && sortKids(p.children)); };
+  sortKids(roots);
+  roots.forEach((p) => { p.open = true; });
+
+  // tabelas de tarefas viram demandas
+  const snap = snapshot();
+  const newTasks = [];
+  const personByName = (raw) => {
+    const name = String(raw || '').split(',')[0].replace(/@.*$/, '').trim();
+    if (!name) return null;
+    let p = state.people.find((x) => fold(x.name) === fold(name) || fold(x.name).split(' ')[0] === fold(name).split(' ')[0]);
+    if (!p) { p = { id: uid(), name, color: PERSON_COLORS[state.people.length % PERSON_COLORS.length][1], meetings: [], notes: [] }; state.people.push(p); }
+    return p.id;
+  };
+  plan.tables.forEach((t) => {
+    if (t.mode !== 'demandas') return;
+    let fallback = t.sector ? findSector(t.sector) : null;
+    if (t.sector === 'new') {
+      fallback = state.sectors.find((s) => fold(s.name) === fold(t.name));
+      if (!fallback) { fallback = { id: uid(), name: t.name, color: SECTOR_COLORS[state.sectors.length % SECTOR_COLORS.length][1], ms: {}, fronts: [] }; state.sectors.push(fallback); }
+    }
+    const rowPage = new Map();
+    nodes.forEach((n) => { if (n.tableKey === t.base) rowPage.set(fold(n.title), n); });
+    const used = new Set(Object.values(t.cols));
+    t.rows.forEach((row) => {
+      const title = (row[t.cols.title] || '').trim();
+      if (!title) return;
+      const get = (k) => (t.cols[k] === undefined ? '' : (row[t.cols[k]] || '').trim());
+      const status = N.mapStatus(get('status'), get('done'));
+      const { due, time } = N.parseDate(get('due'));
+      let sec = fallback;
+      const sv = get('sector');
+      if (sv) { const m = state.sectors.find((s) => fold(sv).split(',').some((v) => v.trim() && (fold(s.name) === v.trim() || fold(s.name).startsWith(v.trim()) || v.trim().startsWith(fold(s.name))))); if (m) sec = m; }
+      const extra = t.header.map((h, i) => (!used.has(i) && (row[i] || '').trim() ? `${h}: ${row[i].trim()}` : '')).filter(Boolean);
+      const page = rowPage.get(fold(title));
+      const body = page ? N.htmlToText(N.mdToHtml(page.md)) : '';
+      const desc = [get('desc'), body, extra.join('\n')].filter(Boolean).join('\n\n').slice(0, 6000);
+      newTasks.push({ id: uid(), title, sectorId: sec?.id || null, frontId: null, assignee: personByName(get('assignee')), status, priority: N.mapPriority(get('priority')), due, time, desc, created: t0, doneAt: status === 'done' ? t0 : null, imported: true });
+    });
+  });
+  state.tasks.push(...newTasks);
+  state.sectors.forEach((s) => syncMilestones(s, state, true));
+  const pages = countPages(roots);
+  if (pages) state.folders.push({ id: uid(), name: folderName, open: true, pages: roots });
+  if (newTasks.length) logAct({ kind: 'milestone', extra: `${plural(newTasks.length, 'demanda importada', 'demandas importadas')} do Notion` });
+  flush();
+  return { pages, tasks: newTasks.length, first: roots[0]?.id, snap };
+}
+
 /* Dados e backup */
 async function openSettings() {
   const res = await modal({
     title: 'Dados e backup',
-    body: `<p>Por enquanto, tudo fica salvo neste navegador. Para guardar uma cópia ou levar para outro computador, exporte ou copie um backup.</p>
+    body: `<p>Por enquanto, tudo fica salvo neste navegador (até centenas de MB). Para guardar uma cópia ou levar para outro computador, exporte ou copie um backup.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
         <button type="button" class="btn ghost" id="exp">Exportar backup</button>
         <button type="button" class="btn ghost" id="copy-bk">Copiar backup</button>
         <label class="btn ghost" for="imp" style="cursor:pointer">Importar backup</label>
         <input type="file" id="imp" accept="application/json,.json" hidden>
-      </div>`,
+      </div>
+      <p>Vindo do Notion? Traga páginas, subpáginas e tabelas de uma vez.</p>
+      <button type="button" class="btn ghost" id="go-notion">${icon('upload')}Importar do Notion</button>`,
     actions: [{ label: 'Apagar tudo', kind: 'danger', left: true, onClick: () => 'reset' }, { label: 'Fechar', kind: 'primary' }],
   });
   if (res === 'reset') {
@@ -1221,6 +1496,7 @@ async function openSettings() {
   }
 }
 document.addEventListener('click', (e) => {
+  if (e.target.closest('#go-notion')) { e.target.closest('dialog').close(); setTimeout(openNotionImport, 0); return; }
   if (e.target.id === 'exp') {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
@@ -1285,6 +1561,13 @@ const actions = {
   },
   'clock-open': (el) => openClock(el),
 
+  'toggle-page': (el, e) => { e?.preventDefault(); e?.stopPropagation(); const { page } = findPage(el.dataset.id); page.open = el.getAttribute('aria-expanded') !== 'true'; save(); renderSidebar(); },
+  'add-subpage': () => {
+    const { page } = findPage(route().id);
+    const pg = newPage();
+    (page.children = page.children || []).push(pg); page.open = true; save(); go(`#/pagina/${pg.id}`);
+  },
+  'import-notion': () => openNotionImport(),
   'toggle-folder': (el) => { const f = state.folders.find((x) => x.id === el.dataset.id); f.open = !f.open; save(); renderSidebar(); },
   'add-folder': async () => {
     const name = await askText('Nova pasta', 'Nome da pasta', '', 'Criar pasta');
@@ -1300,7 +1583,8 @@ const actions = {
     });
     if (!res) return;
     if (res === 'delete') {
-      const ok = await confirmBox(`Apagar a pasta "${f.name}"?`, f.pages.length ? `${plural(f.pages.length, 'página dentro dela também será apagada', 'páginas dentro dela também serão apagadas')}.` : 'A pasta está vazia.', 'Apagar pasta');
+      const n = countPages(f.pages);
+      const ok = await confirmBox(`Apagar a pasta "${f.name}"?`, n ? `${plural(n, 'página dentro dela também será apagada', 'páginas dentro dela também serão apagadas')}.` : 'A pasta está vazia.', 'Apagar pasta');
       if (!ok) return;
       const snap = snapshot();
       const r = route();
@@ -1314,7 +1598,7 @@ const actions = {
   },
   'add-page': (el) => {
     const f = state.folders.find((x) => x.id === el.dataset.id);
-    const pg = { id: uid(), icon: '📄', title: '', html: '', updated: now() };
+    const pg = newPage();
     f.pages.push(pg); f.open = true; save(); go(`#/pagina/${pg.id}`);
   },
   'pick-icon': async () => {
@@ -1323,13 +1607,19 @@ const actions = {
     if (pick) { doc.icon = pick; doc.updated = now(); save(); render(); }
   },
   'del-doc': async () => {
-    const r = route(); const { doc, folder, person } = docFor(r);
+    const r = route(); const { doc, person } = docFor(r);
     const what = r.kind === 'note' ? 'anotação' : 'página';
-    const ok = await confirmBox(`Apagar esta ${what}?`, `"${doc.title || 'Sem título'}" será apagada. Você pode desfazer logo em seguida.`, `Apagar ${what}`);
+    const sub = r.kind === 'page' ? countPages(doc.children || []) : 0;
+    const ok = await confirmBox(`Apagar esta ${what}?`, `"${doc.title || 'Sem título'}"${sub ? ` e ${plural(sub, 'subpágina', 'subpáginas')}` : ''} ${sub ? 'serão apagadas' : 'será apagada'}. Você pode desfazer logo em seguida.`, `Apagar ${what}`);
     if (!ok) return;
     const snap = snapshot();
-    if (folder) folder.pages = folder.pages.filter((x) => x !== doc); else person.notes = person.notes.filter((x) => x !== doc);
-    save(); go(person ? `#/pessoa/${person.id}/anotacoes` : '#/');
+    let back = '#/';
+    if (person) { person.notes = person.notes.filter((x) => x !== doc); back = `#/pessoa/${person.id}/anotacoes`; } else {
+      const { list, parent } = findPage(doc.id);
+      list.splice(list.indexOf(doc), 1);
+      if (parent) back = `#/pagina/${parent.id}`;
+    }
+    save(); go(back);
     toast(r.kind === 'note' ? 'Anotação apagada' : 'Página apagada', snap);
   },
   'add-meet': (el) => meetingForm(findPerson(el.dataset.p)),
@@ -1422,7 +1712,10 @@ document.addEventListener('drop', (e) => {
 });
 function closeSidebar() { $('#sidebar').classList.remove('open'); $('.scrim').classList.remove('show'); }
 
-state = load();
-flush();
-render();
+(async () => {
+  state = await load();
+  flush();
+  render();
+  try { navigator.storage?.persist?.(); } catch (e) { /* opcional */ }
+})();
 })();

@@ -462,3 +462,58 @@ dialog.search { width: min(620px, calc(100vw - 24px)); margin-top: 12vh; }
   .props { grid-template-columns: 92px minmax(0, 1fr); }
   .head { flex-wrap: wrap; }
 }
+
+/* ───────── Árvore de páginas ───────── */
+.nav-item.sub.pg { padding-left: calc(10px + var(--d, 0) * 14px); gap: 4px; }
+.nav-item.pg .emoji { margin-right: 4px; }
+.tw { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; color: var(--tinta-3); }
+.tw:hover { background: var(--linha); color: var(--tinta); }
+.tw svg { width: 12px; height: 12px; transition: transform .15s ease; }
+.tw.open svg { transform: rotate(90deg); }
+.tw.none { visibility: hidden; }
+.side-head > span:last-child { display: flex; gap: 1px; }
+.folder-empty[style] { padding-left: calc(32px + var(--d, 0) * 14px); }
+
+.subpages { margin: 4px 0 14px; border: 1px solid var(--linha); border-radius: var(--r-md, 10px); background: var(--nevoa); }
+.subpages summary { padding: 8px 12px; font-size: 13px; font-weight: 650; color: var(--tinta-2); cursor: pointer; }
+.subpage-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px; padding: 0 6px 8px; max-height: 320px; overflow: auto; }
+.subpage-list a { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-sm); font-size: 14px; color: var(--tinta); }
+.subpage-list a:hover { background: var(--papel); text-decoration: none; }
+.subpage-list .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subpage-list .count { font-size: 12px; color: var(--tinta-3); }
+
+/* ───────── Conteúdo importado no editor ───────── */
+.editor table { border-collapse: collapse; margin: .4em 0 1em; font-size: 14px; display: block; overflow-x: auto; max-width: 100%; }
+.editor th, .editor td { border: 1px solid var(--linha); padding: 6px 10px; text-align: left; vertical-align: top; min-width: 90px; }
+.editor th { background: var(--nevoa); font-weight: 650; color: var(--tinta-2); }
+.editor pre { background: var(--nevoa); border: 1px solid var(--linha); border-radius: var(--r-sm); padding: 10px 12px; overflow-x: auto; font-size: 13.5px; line-height: 1.5; }
+.editor code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; background: var(--nevoa-2); padding: 1px 4px; border-radius: 4px; }
+.editor pre code { background: none; padding: 0; }
+.editor hr { border: 0; border-top: 1px solid var(--linha); margin: 1.4em 0; }
+.editor a { color: var(--violeta); text-decoration: underline; text-underline-offset: 2px; }
+.img-missing { display: inline-block; padding: 2px 8px; border-radius: 6px; background: var(--nevoa-2); color: var(--tinta-3); font-size: 12.5px; }
+
+/* ───────── Importar do Notion ───────── */
+.steps { margin: 0 0 14px; padding-left: 1.3em; color: var(--tinta-2); font-size: 14px; line-height: 1.6; }
+.steps li { margin-bottom: 4px; }
+#nimp .btn svg { width: 16px; height: 16px; }
+#nstage { margin-top: 14px; }
+#nstage .muted, .ntable .muted { color: var(--tinta-3); font-size: 13px; }
+#nstage .warn { padding: 8px 12px; border-radius: var(--r-sm); background: #FFF6E5; color: #7A5410; font-size: 13.5px; }
+.nsum { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.nsum div { padding: 10px 12px; border: 1px solid var(--linha); border-radius: var(--r-sm); }
+.nsum b { display: block; font-family: var(--titulo); font-size: 20px; }
+.nsum span { font-size: 12.5px; color: var(--tinta-3); }
+.nh { margin: 14px 0 6px; font-size: 14px; }
+.ntables { display: grid; gap: 8px; max-height: 300px; overflow: auto; margin-bottom: 12px; }
+.ntable { padding: 10px 12px; border: 1px solid var(--linha); border-radius: var(--r-sm); }
+.nt-head { display: flex; justify-content: space-between; gap: 8px; }
+.nt-cols { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 8px; }
+.nt-opts { display: flex; gap: 8px; flex-wrap: wrap; }
+.nt-opts .input { width: auto; min-width: 180px; }
+.nprog { margin: 10px 0; }
+.nprog .bar { height: 8px; border-radius: 4px; background: var(--nevoa-2); overflow: hidden; }
+.nprog .bar span { display: block; height: 100%; width: 0; background: var(--gloow); transition: width .2s ease; }
+.nprog p { margin: 6px 0 0; }
+#ngo { margin-top: 4px; }
+dialog.modal:has(#nimp) { overflow: auto; max-height: calc(100dvh - 32px); }
