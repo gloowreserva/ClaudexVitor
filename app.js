@@ -1,4 +1,5 @@
-/* Gloow Base: protótipo. Os dados ficam no localStorage do navegador de quem usa. */
+/* Gloow Base: gestão de demandas da equipe Gloow.
+   Protótipo: os dados ficam no localStorage do navegador de quem usa. */
 (() => {
 'use strict';
 
@@ -8,18 +9,20 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const uid = () => Math.random().toString(36).slice(2, 10);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const now = () => Date.now();
+const pad = (n) => String(n).padStart(2, '0');
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const MESES_LONGOS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const DIAS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+const DIAS_CURTOS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
-const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
-const dayDiff = (iso) => Math.round((Date.parse(iso) - Date.parse(todayISO())) / 864e5);
-const DIAS_CURTOS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayISO = () => isoOf(new Date());
+const addDaysISO = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return isoOf(d); };
+const dayDiff = (iso) => Math.round((Date.parse(`${iso}T12:00`) - Date.parse(`${todayISO()}T12:00`)) / 864e5);
 const dayNum = (iso) => Number(iso.split('-')[2]);
 const fmtDay = (iso) => `dia ${dayNum(iso)}`;
 const fmtTime = (t) => { if (!t) return ''; const [h, m] = t.split(':'); return `${Number(h)}h${m === '00' ? '' : m}`; };
-const nowHHMM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-// "Hoje", "Amanhã", "Ontem" ou "Dia 6"
+const nowHHMM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 function dayLabel(iso) {
   const d = dayDiff(iso);
   if (d === 0) return 'Hoje';
@@ -27,8 +30,6 @@ function dayLabel(iso) {
   if (d === -1) return 'Ontem';
   return `Dia ${dayNum(iso)}`;
 }
-const pad = (n) => String(n).padStart(2, '0');
-const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 // Dia digitado ("21") vira a próxima data com esse dia: ainda este mês, ou no mês seguinte se já passou.
 function resolveDay(value, keepIso) {
   const n = parseInt(String(value).replace(/\D/g, ''), 10);
@@ -42,12 +43,6 @@ function resolveDay(value, keepIso) {
   }
   return null;
 }
-const dayField = (name, value = '', extra = '') => `<input class="input day" name="${name}" value="${value}" inputmode="numeric" maxlength="2" placeholder="Dia" autocomplete="off" ${extra}>`;
-const clockField = (name, value = '', label = 'Horário') => `<div class="clock">
-  <input type="hidden" name="${name}" value="${value}">
-  <button type="button" class="input clock-btn${value ? ' has' : ''}" data-act="clock-open" aria-haspopup="dialog" aria-expanded="false" aria-label="${label}">${icon('clock')}<span>${value ? fmtTime(value) : label}</span></button>
-</div>`;
-const isLate = (t) => !t.done && !!t.due && (dayDiff(t.due) < 0 || (dayDiff(t.due) === 0 && !!t.time && t.time < nowHHMM()));
 function relTime(ts) {
   const s = (now() - ts) / 1000;
   if (s < 60) return 'agora mesmo';
@@ -59,14 +54,22 @@ function relTime(ts) {
 }
 const plainText = (html) => { const d = document.createElement('div'); d.innerHTML = html || ''; $$('li, p, h2, h3, div, br', d).forEach((n) => n.append(' ')); return d.textContent.replace(/\s+/g, ' ').trim(); };
 const fold = (s) => [...String(s)].map((c) => (c.normalize('NFD').replace(/[̀-ͯ]/g, '')[0] || c).toLowerCase()).join('');
+const slug = (s) => fold(s).replace(/[^a-z0-9]/g, '');
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const ICONS = {
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
-  home: '<path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  board: '<rect x="3.5" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="15.5" y="4" width="5" height="7" rx="1.5"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  team: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M16.5 14.2c2.3.2 3.7 1.8 4 4.3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
   chev: '<path d="m9 6 6 6-6 6"/>',
+  back: '<path d="m14.5 6-6 6 6 6"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
   trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
   more: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>',
   check: '<path d="m5 12 5 5 9-10"/>',
@@ -75,106 +78,202 @@ const ICONS = {
   note: '<path d="M6 4h9l4 4v12H6z"/><path d="M14.5 4v4.5H19M9 13h6M9 16.5h4"/>',
   db: '<ellipse cx="12" cy="6.5" rx="7" ry="2.8"/><path d="M5 6.5v11c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-11M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/>',
   pin: '<path d="M9 3h6l-1 6 4 3v2H6v-2l4-3z" /><path d="M12 14v7"/>',
-  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
-  back: '<path d="m14.5 6-6 6 6 6"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
-  team: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M16.5 14.2c2.3.2 3.7 1.8 4 4.3"/>',
+  bolt: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
+  star: '<path d="M12 3.5 14.6 9l6 .6-4.5 4 1.3 5.9L12 16.4 6.6 19.5l1.3-5.9-4.5-4 6-.6z"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
 };
-const SPARKLE = '<path d="M12 0C12.7 7 17 11.3 24 12 17 12.7 12.7 17 12 24 11.3 17 7 12.7 0 12 7 11.3 11.3 7 12 0Z"/>';
-const sparkles = () => `<div class="sparkles" aria-hidden="true">${['s1', 's2', 's3'].map((c) => `<svg class="${c}" viewBox="0 0 24 24">${SPARKLE}</svg>`).join('')}</div>`;
+const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
-const PERSON_COLORS = [
-  ['Rosa', '#FFA8C5'], ['Lavanda', '#CBB8F2'], ['Pêssego', '#FFC6A5'],
-  ['Menta', '#A9E2C6'], ['Céu', '#A9CEF2'], ['Mel', '#F5DA8A'],
+const STATUS = [
+  ['todo', 'A fazer', '#C9C3CF'],
+  ['doing', 'Fazendo', '#6550C8'],
+  ['review', 'Em revisão', '#D99A2B'],
+  ['done', 'Feito', '#C8336E'],
 ];
-const NOTE_COLORS = [
-  ['Branco', '#FFFFFF'], ['Rosa', '#FFE3EC'], ['Lavanda', '#EFE8FC'],
-  ['Pêssego', '#FFEADD'], ['Menta', '#E3F5EC'], ['Céu', '#E4EFFB'],
-];
-const EMOJIS = ['📄', '✨', '🌸', '💗', '🎬', '📸', '🗓️', '🚀', '💡', '📌', '🎯', '📣', '🧠', '🛠️', '📊', '💬',
-  '🎨', '🎵', '📚', '✅', '⭐', '🔥', '🌙', '☕', '🧾', '🤝', '📝', '🎁', '🪄', '🦄', '🍓', '🌈'];
+const ST = Object.fromEntries(STATUS.map(([k, l, c]) => [k, { label: l, color: c }]));
+const PRIO = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
+const PERSON_COLORS = [['Rosa', '#F4B6CB'], ['Lavanda', '#CFC5F5'], ['Pêssego', '#F9CFAE'], ['Menta', '#B5E3CB'], ['Céu', '#B9D5F3'], ['Mel', '#F2DE96']];
+const SECTOR_COLORS = [['Rosa Gloow', '#C8336E'], ['Azul', '#2F6FD6'], ['Violeta', '#6550C8'], ['Âmbar', '#D98A1C'], ['Verde', '#23845F'], ['Petróleo', '#0E8C9B'], ['Terra', '#8A5A44'], ['Grafite', '#5E6B7A']];
+const NOTE_COLORS = [['Branco', '#FFFFFF'], ['Rosa', '#FCEAF1'], ['Lavanda', '#EFECFB'], ['Pêssego', '#FDEEE2'], ['Menta', '#E5F4EC'], ['Céu', '#E6F0FB']];
+const EMOJIS = ['📄', '📋', '📌', '🎯', '🚀', '💡', '🧠', '🛠️', '📊', '💬', '📣', '🎬', '📸', '🗓️', '✅', '⭐',
+  '🔥', '🎨', '📚', '🤝', '🧾', '📝', '🔒', '⚙️', '📱', '💰', '📈', '🧪', '🗂️', '🔔', '✨', '🌸'];
 
 /* ───────── Dados ───────── */
 const KEY = 'gloow-base-v1';
 
 function seed() {
   const t = now();
-  const page = (icon, title, html, ago = 0) => ({ id: uid(), icon, title, html, updated: t - ago });
-  return {
-    people: [],
-    folders: [
-      { id: uid(), name: 'Boas-vindas', open: true, pages: [
-        page('✨', 'Como usar o Gloow Base',
-          '<p>Este é o caderno da equipe Gloow. Tudo que você escreve aqui fica salvo neste navegador.</p>' +
-          '<h2>Seu perfil</h2><p>Em <b>Equipe</b>, no menu, crie seu perfil com seu nome. Nele você tem três abas:</p>' +
-          '<ul><li><b>Demandas</b>: o que você precisa entregar, com prazo.</li><li><b>Reuniões</b>: o que está agendado e o que já aconteceu.</li><li><b>Anotações</b>: ideias soltas, no estilo de bloco de notas.</li></ul>' +
-          '<p>No topo do perfil aparecem os números: demandas concluídas e reuniões realizadas.</p>' +
-          '<h2>Pastas</h2><p>As pastas guardam páginas da equipe toda, como processos e roteiros.</p>' +
-          '<h2>Atalhos de escrita</h2><ul class="checklist"><li class="checked">Digite <b>#</b> e espaço para criar um título</li><li>Digite <b>-</b> e espaço para criar uma lista</li><li>Digite <b>[]</b> e espaço para criar um checklist</li><li>Use <b>Ctrl K</b> para buscar qualquer coisa</li></ul>', 3600e3 * 30),
-      ] },
-      { id: uid(), name: 'Conteúdo', open: true, pages: [
-        page('🎬', 'Ideias de vídeos',
-          '<p>Banco de ideias para os próximos vídeos do Gloow. Joga aqui sem filtro, a gente escolhe depois.</p>' +
-          '<h2>Em alta</h2><ul><li>Antes e depois usando o app em 30 segundos</li><li>3 erros que todo mundo comete ao começar</li><li>Um dia na rotina da equipe Gloow</li></ul>' +
-          '<h2>Para testar</h2><ul><li>Formato pergunta e resposta com a comunidade</li><li>Série curta de dicas, uma por dia</li></ul>', 3600e3 * 5),
-        page('🗓️', 'Calendário de posts',
-          '<h2>Esta semana</h2><ul class="checklist"><li class="checked">Segunda: carrossel de novidades</li><li class="checked">Quarta: vídeo curto de dica</li><li>Sexta: bastidores da equipe</li></ul>' +
-          '<h2>Próxima semana</h2><ul class="checklist"><li>Definir tema da campanha</li><li>Gravar dois vídeos de tutorial</li></ul>', 3600e3 * 26),
-      ] },
-      { id: uid(), name: 'Produto', open: false, pages: [
-        page('🚀', 'Roadmap do app',
-          '<p>Visão geral do que vem por aí no Gloow App.</p>' +
-          '<h2>Agora</h2><ul><li>Nova tela inicial</li><li>Melhorias no cadastro</li></ul>' +
-          '<h2>Em seguida</h2><ul><li>Notificações personalizadas</li><li>Modo escuro</li></ul>' +
-          '<blockquote>Prioridades revisadas na reunião de produto de toda segunda.</blockquote>', 3600e3 * 50),
-      ] },
-    ],
+  const sector = (name, color, fronts) => ({ id: uid(), name, color, ms: {}, fronts: fronts.map((f) => ({ id: uid(), name: f })) });
+  const sectors = [
+    sector('Aplicativo', '#C8336E', ['Melhorias', 'Sugestões', 'Bugs']),
+    sector('Tráfego', '#2F6FD6', ['Tráfego pago', 'Relatórios']),
+    sector('Criativos e Copy', '#6550C8', ['Criativos', 'Copy']),
+    sector('Social', '#D98A1C', ['Posts diários', 'Stories e Reels']),
+    sector('Gestão', '#23845F', ['Estrutura', 'Processos']),
+  ];
+  const fr = (s, i) => sectors[s].fronts[i].id;
+  const tasks = [];
+  const task = (s, f, title, status, extra = {}) => {
+    const o = { id: uid(), title, sectorId: sectors[s].id, frontId: fr(s, f), assignee: null, status, priority: extra.p || '', due: extra.d === undefined ? '' : addDaysISO(extra.d), time: extra.h || '', desc: extra.desc || '', created: t - 864e5 * 3 - tasks.length * 6e5, doneAt: status === 'done' ? t - 3600e3 * (2 + tasks.length % 20) : null, example: true };
+    tasks.push(o);
   };
+  // Aplicativo
+  task(0, 0, 'Nova tela inicial do app', 'doing', { p: 'alta', d: 2, h: '15:00', desc: 'Layout aprovado no Figma. Falta implementar os cards de destaque e testar no Android.' });
+  task(0, 0, 'Melhorar fluxo de cadastro', 'review', { d: 1, h: '12:00' });
+  task(0, 0, 'Atualizar prints da loja de apps', 'todo', { p: 'media', d: -2 });
+  task(0, 0, 'Ajustar tempo de carregamento da home', 'done');
+  task(0, 1, 'Modo escuro (pedido da comunidade)', 'todo', { p: 'baixa' });
+  task(0, 1, 'Favoritar conteúdos', 'todo', { d: 12 });
+  task(0, 1, 'Lembrete diário opcional', 'done');
+  task(0, 2, 'Corrigir login com Google no Android', 'doing', { p: 'alta', d: 0, h: '18:00' });
+  task(0, 2, 'Erro ao salvar foto de perfil', 'done');
+  // Tráfego
+  task(1, 0, 'Subir campanha de dezembro no Meta Ads', 'doing', { p: 'alta', d: 1, h: '10:00' });
+  task(1, 0, 'Testar 3 públicos novos', 'todo', { d: 4 });
+  task(1, 0, 'Pausar anúncios com CPA alto', 'done');
+  task(1, 1, 'Relatório semanal de resultados', 'review', { d: -1, h: '17:00' });
+  task(1, 1, 'Comparativo novembro e outubro', 'done');
+  // Criativos e Copy
+  task(2, 0, '5 criativos para a campanha de Natal', 'doing', { p: 'alta', d: 3, h: '18:00' });
+  task(2, 0, 'Adaptar criativos para stories', 'todo', { d: 5 });
+  task(2, 0, 'Thumbnail do vídeo de lançamento', 'done');
+  task(2, 1, 'Copy da landing de dezembro', 'review', { d: 1, h: '12:00' });
+  task(2, 1, 'Roteiro do anúncio em vídeo', 'done');
+  task(2, 1, 'Sequência de e-mails de boas-vindas', 'todo', { d: 8 });
+  // Social
+  task(3, 0, 'Carrossel: 5 funções que pouca gente usa', 'done');
+  task(3, 0, 'Post: novidades da semana no app', 'done');
+  task(3, 0, 'Post: bastidores da equipe', 'doing', { d: 1, h: '09:00' });
+  task(3, 0, 'Post: pergunta para a comunidade', 'todo', { d: 2, h: '09:00' });
+  task(3, 1, 'Reels: antes e depois com o app', 'todo', { d: 3 });
+  task(3, 1, 'Stories de enquete', 'done');
+  // Gestão
+  task(4, 0, 'Definir responsáveis por setor', 'doing', { p: 'alta', d: 2 });
+  task(4, 0, 'Passar as demandas do Keep para o Gloow Base', 'doing', { d: 1 });
+  task(4, 0, 'Montar rotina de reunião semanal', 'todo', { d: 5 });
+  task(4, 1, 'Checklist de publicação de posts', 'done');
+  task(4, 1, 'Processo de aprovação de criativos', 'review', { d: 3 });
+
+  const st = { version: 2, me: null, lastSeen: t, people: [], sectors, tasks, activity: [], folders: [] };
+  // conquistas já alcançadas pelos dados de exemplo não disparam aviso
+  sectors.forEach((s) => syncMilestones(s, st, true));
+  tasks.filter((x) => x.status === 'done').sort((a, b) => a.doneAt - b.doneAt).slice(-6).forEach((x) => {
+    st.activity.unshift({ id: uid(), ts: x.doneAt, kind: 'done', actor: 'A equipe', task: x.title, taskId: x.id, sector: x.sectorId, example: true });
+  });
+
+  const page = (ic, title, html, ago = 0) => ({ id: uid(), icon: ic, title, html, updated: t - ago });
+  st.folders = [
+    { id: uid(), name: 'Comece aqui', open: true, pages: [
+      page('📋', 'Como usar o Gloow Base',
+        '<p>O Gloow Base organiza as demandas da empresa por <b>setor</b> e por <b>frente de trabalho</b>. Cada demanda tem responsável, status, prazo e prioridade.</p>' +
+        '<h2>Captura rápida</h2><p>Escreva a demanda numa linha só e o app separa o resto:</p>' +
+        '<blockquote>Roteiro do lançamento @Vitor #criativos dia 21 15h !alta</blockquote>' +
+        '<ul><li><b>@nome</b> define o responsável</li><li><b>#setor</b> ou <b>#frente</b> define onde ela fica</li><li><b>dia 21</b>, <b>hoje</b> ou <b>amanhã</b> define o dia</li><li><b>15h</b> ou <b>15h30</b> define o horário</li><li><b>!alta</b>, <b>!media</b> ou <b>!baixa</b> define a prioridade</li></ul>' +
+        '<h2>Status</h2><p>A fazer, Fazendo, Em revisão e Feito. No quadro, arraste a demanda entre as colunas.</p>' +
+        '<h2>Atividade</h2><p>Toda conclusão aparece em <b>Atividade</b>. Quando um setor chega a 50%, 80% ou 100% das demandas concluídas, o app avisa.</p>', 3600e3 * 2),
+    ] },
+    { id: uid(), name: 'Processos', open: false, pages: [
+      page('✅', 'Checklist de publicação',
+        '<ul class="checklist"><li>Arte revisada e no tamanho certo</li><li>Legenda revisada</li><li>Link na bio atualizado</li><li>Horário de publicação confirmado</li></ul>', 3600e3 * 30),
+    ] },
+  ];
+  return st;
 }
 
+// Liga ou desliga as conquistas conforme o progresso atual. silent: não avisa.
+function syncMilestones(sec, st = state, silent = false) {
+  const s = stats(st.tasks.filter((t) => t.sectorId === sec.id));
+  sec.ms = sec.ms || {};
+  let hit = null;
+  for (const th of [50, 80, 100]) {
+    if (s.total >= 3 && s.pct >= th && !sec.ms[th]) { sec.ms[th] = true; hit = th; }
+    if (s.pct < th - 10 || (th === 100 && s.pct < 100)) delete sec.ms[th];
+  }
+  sec.fronts.forEach((f) => {
+    const fs = stats(st.tasks.filter((t) => t.frontId === f.id));
+    if (fs.total >= 2 && fs.pct === 100 && !f.ms100) {
+      f.ms100 = true;
+      if (!silent && !hit) {
+        const msg = `${f.name}, em ${sec.name}, está com todas as demandas concluídas`;
+        logAct({ kind: 'milestone', extra: msg, sector: sec.id }); celebrate(msg);
+      }
+    }
+    if (fs.pct < 100) f.ms100 = false;
+  });
+  if (hit && !silent) {
+    const msg = hit === 100 ? `${sec.name} concluiu todas as demandas` : `${sec.name} chegou a ${hit}% das demandas concluídas`;
+    logAct({ kind: 'milestone', extra: msg, sector: sec.id });
+    celebrate(msg);
+  }
+}
+
+function migrate(d) {
+  if (d && d.version === 2 && Array.isArray(d.tasks)) return d;
+  const s = seed();
+  if (d && Array.isArray(d.people)) {
+    s.people = d.people.map((p) => ({ id: p.id, name: p.name, color: p.color || PERSON_COLORS[0][1], meetings: p.meetings || [], notes: p.notes || [] }));
+    d.people.forEach((p) => (p.tasks || []).forEach((t) => s.tasks.push({
+      id: t.id || uid(), title: t.title, sectorId: null, frontId: null, assignee: p.id, status: t.done ? 'done' : 'todo',
+      priority: '', due: t.due || '', time: t.time || '', desc: '', created: t.created || now(), doneAt: t.doneAt || null,
+    })));
+    if (s.people.length === 1) s.me = s.people[0].id;
+  }
+  if (d && Array.isArray(d.folders) && d.folders.length) s.folders = [...s.folders, ...d.folders.filter((f) => !s.folders.some((x) => x.name === f.name))];
+  return s;
+}
+
+let state;
 function load() {
-  try {
-    const d = JSON.parse(localStorage.getItem(KEY));
-    if (d && Array.isArray(d.folders) && Array.isArray(d.people)) return d;
-  } catch (e) { /* dados corrompidos: volta ao início */ }
+  try { const raw = localStorage.getItem(KEY); if (raw) return migrate(JSON.parse(raw)); } catch (e) { /* sem armazenamento ou dados corrompidos */ }
   return seed();
 }
-let state = load();
 let saveTimer;
-function save() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(flush, 200);
-}
-function flush() { clearTimeout(saveTimer); try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* navegador sem armazenamento: segue só na memória */ } }
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 200); }
+function flush() { clearTimeout(saveTimer); try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* segue só na memória */ } }
 window.addEventListener('beforeunload', flush);
 const snapshot = () => JSON.stringify(state);
 const restore = (snap) => { state = JSON.parse(snap); flush(); render(); };
 
 const findPerson = (id) => state.people.find((p) => p.id === id);
+const findSector = (id) => state.sectors.find((s) => s.id === id);
+const findFront = (sec, id) => sec?.fronts.find((f) => f.id === id);
+const findTask = (id) => state.tasks.find((t) => t.id === id);
 const findPage = (id) => { for (const f of state.folders) { const p = f.pages.find((x) => x.id === id); if (p) return { page: p, folder: f }; } return {}; };
+const me = () => findPerson(state.me);
 
-function stats(p) {
-  const total = p.tasks.length;
-  const done = p.tasks.filter((t) => t.done).length;
-  const late = p.tasks.filter(isLate).length;
-  const held = p.meetings.filter((m) => m.done).length;
-  const upcoming = p.meetings.filter((m) => !m.done).length;
-  return { total, done, open: total - done, late, held, upcoming, pct: total ? Math.round((done / total) * 100) : 0 };
+const isLate = (t) => t.status !== 'done' && !!t.due && (dayDiff(t.due) < 0 || (dayDiff(t.due) === 0 && !!t.time && t.time < nowHHMM()));
+const isToday = (t) => t.status !== 'done' && !!t.due && dayDiff(t.due) === 0 && !isLate(t);
+function stats(list) {
+  const c = { todo: 0, doing: 0, review: 0, done: 0 };
+  list.forEach((t) => { c[t.status] = (c[t.status] || 0) + 1; });
+  const total = list.length;
+  return { ...c, total, open: total - c.done, late: list.filter(isLate).length, today: list.filter(isToday).length, pct: total ? Math.round((c.done / total) * 100) : 0 };
 }
-const initial = (name) => (name.trim()[0] || '?').toUpperCase();
-const avatar = (p, size = '') => `<span class="avatar ${size}" style="--av:${p.color}" aria-hidden="true">${esc(initial(p.name))}</span>`;
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function logAct(a) {
+  state.activity.unshift({ id: uid(), ts: now(), actor: me()?.name || 'Alguém', ...a });
+  state.activity = state.activity.slice(0, 300);
+}
 
 /* ───────── Rotas ───────── */
+let current = location.hash;
 function route() {
   const p = current.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-  if (p[0] === 'pessoa' && findPerson(p[1])) return { type: 'person', id: p[1], tab: ['demandas', 'reunioes', 'anotacoes'].includes(p[2]) ? p[2] : 'demandas' };
-  if (p[0] === 'pagina' && findPage(p[1]).page) return { type: 'doc', kind: 'page', id: p[1] };
-  if (p[0] === 'nota' && findPerson(p[1])?.notes.some((n) => n.id === p[2])) return { type: 'doc', kind: 'note', personId: p[1], id: p[2] };
+  switch (p[0]) {
+    case 'minhas': return { type: 'mine' };
+    case 'demandas': return { type: 'all' };
+    case 'atividade': return { type: 'activity' };
+    case 'equipe': return { type: 'team' };
+    case 'setor': { const s = findSector(p[1]); if (s) return { type: 'sector', id: s.id, front: findFront(s, p[2]) ? p[2] : '' }; break; }
+    case 'pessoa': if (findPerson(p[1])) return { type: 'person', id: p[1], tab: ['demandas', 'reunioes', 'anotacoes'].includes(p[2]) ? p[2] : 'demandas' }; break;
+    case 'pagina': if (findPage(p[1]).page) return { type: 'doc', kind: 'page', id: p[1] }; break;
+    case 'nota': if (findPerson(p[1])?.notes.some((n) => n.id === p[2])) return { type: 'doc', kind: 'note', personId: p[1], id: p[2] }; break;
+    default:
+  }
   return { type: 'home' };
 }
-// A tela atual fica numa variável; o endereço do navegador acompanha quando é possível.
-let current = location.hash;
 function go(hash) {
   const changed = hash !== current;
   current = hash;
@@ -184,233 +283,387 @@ function go(hash) {
 }
 window.addEventListener('popstate', () => { current = location.hash; render(); });
 window.addEventListener('hashchange', () => { if (location.hash !== current) { current = location.hash; render(); } });
-document.addEventListener('click', (e) => {
-  const a = e.target.closest('a[href^="#"]');
-  if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || a.dataset.act) return;
-  e.preventDefault();
-  go(a.getAttribute('href'));
-});
 
-const ui = { taskFilter: 'abertas' };
+const ui = { view: 'lista', who: '', sector: '', doneOpen: false };
+
+/* ───────── Peças visuais ───────── */
+const avatar = (p, size = '') => (p
+  ? `<span class="avatar ${size}" style="--av:${p.color}" title="${esc(p.name)}" aria-hidden="true">${esc((p.name.trim()[0] || '?').toUpperCase())}</span>`
+  : `<span class="avatar none ${size}" title="Sem responsável" aria-hidden="true">?</span>`);
+const sectorChip = (sec, front) => (sec ? `<span class="chip sector" style="--c:${sec.color}">${esc(front ? `${sec.name} / ${front.name}` : sec.name)}</span>` : '<span class="chip">Sem setor</span>');
+function dueChip(t) {
+  if (!t.due) return '';
+  const late = isLate(t);
+  const cls = late ? ' late' : t.status !== 'done' && dayDiff(t.due) === 0 ? ' today' : '';
+  const label = `${late ? `Atrasada, ${dayLabel(t.due).toLowerCase()}` : dayLabel(t.due)}${t.time ? `, até ${fmtTime(t.time)}` : ''}`;
+  return `<span class="chip due${cls}" title="Prazo">${icon('clock')}${label}</span>`;
+}
+const prioChip = (t) => (t.priority ? `<span class="chip prio-${t.priority}">${PRIO[t.priority]}</span>` : '');
+function taskChips(t, ctx = {}) {
+  const sec = findSector(t.sectorId);
+  return [
+    ctx.hideSector ? '' : sectorChip(sec, ctx.showFront ? findFront(sec, t.frontId) : null),
+    ctx.hideSector && !ctx.hideFront && t.frontId ? `<span class="chip">${esc(findFront(sec, t.frontId)?.name || '')}</span>` : '',
+    prioChip(t), dueChip(t),
+    ctx.hidePerson || !t.assignee ? '' : avatar(findPerson(t.assignee)),
+  ].join('');
+}
+const statusSelect = (t) => `<select class="pill-select" data-status="${t.id}" aria-label="Status de ${esc(t.title)}" style="color:${t.status === 'todo' ? 'var(--tinta-2)' : ST[t.status].color}">${STATUS.map(([k, l]) => `<option value="${k}"${k === t.status ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+
+function taskRow(t, ctx) {
+  return `<div class="row${t.status === 'done' ? ' done' : ''}" data-task="${t.id}">
+    <button class="check" data-act="toggle-done" data-id="${t.id}" aria-pressed="${t.status === 'done'}" aria-label="${t.status === 'done' ? 'Reabrir' : 'Concluir'}: ${esc(t.title)}">${icon('check')}</button>
+    <button class="title" data-act="open-task" data-id="${t.id}">${esc(t.title)}</button>
+    <div class="meta">${taskChips(t, ctx)}${statusSelect(t)}</div>
+  </div>`;
+}
+const sortTasks = (a, b) => `${a.due || '9999'}${a.time || '99'}`.localeCompare(`${b.due || '9999'}${b.time || '99'}`) || (({ alta: 0, media: 1, baixa: 2 }[a.priority] ?? 3) - ({ alta: 0, media: 1, baixa: 2 }[b.priority] ?? 3)) || a.created - b.created;
+
+function taskList(list, ctx = {}) {
+  if (!list.length) return emptyTasks(ctx);
+  const order = ['doing', 'review', 'todo', 'done'];
+  return order.map((st) => {
+    const items = list.filter((t) => t.status === st).sort(st === 'done' ? (a, b) => (b.doneAt || 0) - (a.doneAt || 0) : sortTasks);
+    if (!items.length) return '';
+    const collapsible = st === 'done';
+    const open = !collapsible || ui.doneOpen;
+    return `<section class="group${open ? ' open' : ''}">
+      <${collapsible ? 'button type="button" data-act="toggle-done-group" aria-expanded="' + open + '"' : 'div'} class="group-head">${collapsible ? `<span class="chev">${icon('chev')}</span>` : ''}<span class="st-dot" style="--c:${ST[st].color}"></span>${ST[st].label}<span class="n">${items.length}</span></${collapsible ? 'button' : 'div'}>
+      ${open ? `<div class="rows">${items.map((t) => taskRow(t, ctx)).join('')}</div>` : ''}
+    </section>`;
+  }).join('');
+}
+function taskBoard(list, ctx = {}) {
+  return `<div class="board">${STATUS.map(([st, label, color]) => {
+    const items = list.filter((t) => t.status === st).sort(st === 'done' ? (a, b) => (b.doneAt || 0) - (a.doneAt || 0) : sortTasks);
+    return `<div class="col" data-col="${st}" aria-label="${label}">
+      <div class="col-head"><span class="st-dot" style="--c:${color}"></span>${label}<span class="n">${items.length}</span></div>
+      ${items.map((t) => `<button class="card${st === 'done' ? ' done' : ''}" draggable="true" data-act="open-task" data-id="${t.id}" data-drag="${t.id}">
+        <div class="t">${esc(t.title)}</div><div class="meta">${taskChips(t, ctx)}</div></button>`).join('')}
+    </div>`;
+  }).join('')}</div>`;
+}
+const emptyTasks = (ctx) => `<div class="empty"><h3>${ctx.emptyTitle || 'Nenhuma demanda por aqui'}</h3><p>${ctx.emptyText || 'Escreva a primeira demanda na caixa acima e aperte Enter.'}</p></div>`;
+const tasksView = (list, ctx) => (ui.view === 'quadro' ? taskBoard(list, ctx) : taskList(list, ctx));
+
+const viewToggle = () => `<div class="seg" role="group" aria-label="Modo de visualização">
+  <button class="${ui.view === 'lista' ? 'on' : ''}" data-act="set-view" data-v="lista" aria-pressed="${ui.view === 'lista'}">${icon('list')}Lista</button>
+  <button class="${ui.view === 'quadro' ? 'on' : ''}" data-act="set-view" data-v="quadro" aria-pressed="${ui.view === 'quadro'}">${icon('board')}Quadro</button></div>`;
+const whoFilter = () => `<select class="input" data-filter="who" aria-label="Filtrar por responsável">
+  <option value="">Todos os responsáveis</option><option value="none"${ui.who === 'none' ? ' selected' : ''}>Sem responsável</option>
+  ${state.people.map((p) => `<option value="${p.id}"${ui.who === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
+const applyWho = (list) => (ui.who === 'none' ? list.filter((t) => !t.assignee) : ui.who ? list.filter((t) => t.assignee === ui.who) : list);
+
+function captureBar(ctx = {}) {
+  return `<form class="capture" data-form="capture" data-sector="${ctx.sector || ''}" data-front="${ctx.front || ''}" data-person="${ctx.person || ''}">
+    <div class="capture-row">${icon('plus')}<input name="q" placeholder="${esc(ctx.placeholder || 'Nova demanda')}" aria-label="Nova demanda" autocomplete="off"><button class="btn primary small">Adicionar</button></div>
+    <div class="capture-hint" data-hint>Atalhos: <code>@pessoa</code> <code>#setor</code> <code>dia 21</code> <code>15h</code> <code>!alta</code></div>
+  </form>`;
+}
+
+/* ───────── Captura rápida: lê @pessoa #setor dia 21 15h !alta ───────── */
+function parseCapture(raw, ctx = {}) {
+  let s = ` ${raw} `;
+  const out = { sectorId: ctx.sector || null, frontId: ctx.front || null, assignee: ctx.person || null, due: '', time: '', priority: '' };
+  s = s.replace(/\s@([\p{L}\d_-]+)/gu, (m, w) => {
+    const p = state.people.find((x) => slug(x.name).startsWith(slug(w)));
+    if (!p) return m;
+    out.assignee = p.id; return ' ';
+  });
+  s = s.replace(/\s#([\p{L}\d_-]+)/gu, (m, w) => {
+    const k = slug(w);
+    if (!k) return m;
+    const sec = state.sectors.find((x) => slug(x.name).startsWith(k));
+    if (sec) { out.sectorId = sec.id; out.frontId = null; return ' '; }
+    for (const x of state.sectors) {
+      const f = x.fronts.find((y) => slug(y.name).startsWith(k));
+      if (f) { out.sectorId = x.id; out.frontId = f.id; return ' '; }
+    }
+    return m;
+  });
+  s = s.replace(/\s!(alta|urgente|m[eé]dia|baixa)(?=\s)/giu, (m, w) => { const f = fold(w); out.priority = f === 'urgente' ? 'alta' : f; return ' '; });
+  s = s.replace(/\s(hoje|amanh[ãa])(?=\s)/giu, (m, w) => { out.due = fold(w) === 'hoje' ? todayISO() : addDaysISO(1); return ' '; });
+  s = s.replace(/\sdia\s+(\d{1,2})(?=\s)/giu, (m, d) => { const iso = resolveDay(d); if (!iso) return m; out.due = iso; return ' '; });
+  s = s.replace(/\s(?:at[ée]\s+(?:[àa]s\s+)?|[àa]s\s+)?(\d{1,2})(?:h(\d{2})?|:(\d{2}))(?=\s)/giu, (m, h, m1, m2) => {
+    const mi = m1 || m2 || '00';
+    if (+h > 23 || +mi > 59) return m;
+    out.time = `${pad(+h)}:${mi}`; return ' ';
+  });
+  if (out.time && !out.due) out.due = todayISO();
+  out.title = s.replace(/\s+/g, ' ').trim();
+  return out;
+}
+function capturePreview(p) {
+  const sec = findSector(p.sectorId);
+  const chips = [
+    p.sectorId ? sectorChip(sec, findFront(sec, p.frontId)) : '',
+    p.assignee ? `<span class="chip person">${avatar(findPerson(p.assignee))}${esc(findPerson(p.assignee).name)}</span>` : '',
+    p.priority ? `<span class="chip prio-${p.priority}">${PRIO[p.priority]}</span>` : '',
+    p.due ? `<span class="chip due">${icon('clock')}${dayLabel(p.due)}${p.time ? `, até ${fmtTime(p.time)}` : ''}</span>` : '',
+  ].join('');
+  return chips ? `Vai ficar assim: ${chips}` : 'Atalhos: <code>@pessoa</code> <code>#setor</code> <code>dia 21</code> <code>15h</code> <code>!alta</code>';
+}
 
 /* ───────── Render ───────── */
 function render() {
   const r = route();
   renderSidebar(r);
   const main = $('#main');
-  if (r.type === 'person') main.innerHTML = viewPerson(r);
-  else if (r.type === 'doc') { main.innerHTML = viewDoc(r); setupEditor(r); }
-  else main.innerHTML = viewHome();
-  document.title = r.type === 'home' ? 'Gloow Base' : `${titleFor(r)} | Gloow Base`;
+  const views = { home: viewHome, all: viewAll, activity: viewActivity, team: viewTeam, sector: viewSector, person: viewPerson, mine: viewMine, doc: viewDoc };
+  main.innerHTML = views[r.type](r);
+  if (r.type === 'doc') setupEditor(r);
+  if (r.type === 'activity') { state.lastSeen = now(); save(); renderSidebar(r); }
+  document.title = `${titleFor(r)} | Gloow Base`;
   closeSidebar();
 }
 function titleFor(r) {
-  if (r.type === 'person') return findPerson(r.id).name;
-  if (r.kind === 'page') return findPage(r.id).page.title || 'Sem título';
-  return findPerson(r.personId).notes.find((n) => n.id === r.id).title || 'Anotação';
+  switch (r.type) {
+    case 'home': return 'Visão geral';
+    case 'all': return 'Todas as demandas';
+    case 'activity': return 'Atividade';
+    case 'team': return 'Equipe';
+    case 'mine': return 'Minhas demandas';
+    case 'sector': return findSector(r.id).name;
+    case 'person': return findPerson(r.id).name;
+    default: return r.kind === 'page' ? findPage(r.id).page.title || 'Sem título' : findPerson(r.personId).notes.find((n) => n.id === r.id).title || 'Anotação';
+  }
 }
 
 function renderSidebar(r = route()) {
-  const isActive = (cond) => (cond ? ' active" aria-current="page' : '');
-  const people = state.people.map((p) => {
-    const s = stats(p);
-    const activeP = (r.type === 'person' && r.id === p.id) || (r.kind === 'note' && r.personId === p.id);
-    return `<a class="nav-item${isActive(activeP)}" href="#/pessoa/${p.id}">${avatar(p)}<span class="grow">${esc(p.name)}</span>${s.open ? `<span class="count" title="Demandas abertas">${s.open}</span>` : ''}</a>`;
+  const act = (cond) => (cond ? ' active" aria-current="page' : '');
+  const unread = state.activity.filter((a) => a.ts > (state.lastSeen || 0)).length;
+  const m = me();
+  const mineActive = r.type === 'mine' || (r.type === 'person' && r.id === state.me);
+  const sectors = state.sectors.map((s) => {
+    const open = state.tasks.filter((t) => t.sectorId === s.id && t.status !== 'done').length;
+    const active = r.type === 'sector' && r.id === s.id;
+    return `<a class="nav-item${act(active && !r.front)}" href="#/setor/${s.id}"><span class="dot" style="--c:${s.color}"></span><span class="grow">${esc(s.name)}</span>${open ? `<span class="count">${open}</span>` : ''}</a>
+      ${active ? s.fronts.map((f) => `<a class="nav-item sub${act(r.front === f.id)}" href="#/setor/${s.id}/${f.id}"><span class="grow">${esc(f.name)}</span></a>`).join('') : ''}`;
   }).join('');
-
   const folders = state.folders.map((f) => `
     <div class="folder${f.open ? ' open' : ''}">
       <div class="nav-item folder-row" role="button" tabindex="0" data-act="toggle-folder" data-id="${f.id}" aria-expanded="${f.open}">
-        <span class="chev">${icon('chev')}</span><span class="folder-ico">${icon('folder')}</span><span class="grow">${esc(f.name)}</span>
+        <span class="chev">${icon('chev')}</span><span class="grow">${esc(f.name)}</span>
         <span class="row-actions">
           <button class="icon-btn sm" data-act="add-page" data-id="${f.id}" aria-label="Nova página em ${esc(f.name)}">${icon('plus')}</button>
           <button class="icon-btn sm" data-act="edit-folder" data-id="${f.id}" aria-label="Editar pasta ${esc(f.name)}">${icon('more')}</button>
         </span>
       </div>
-      ${f.open ? (f.pages.length ? f.pages.map((p) => `<a class="nav-item page${isActive(r.kind === 'page' && r.id === p.id)}" href="#/pagina/${p.id}"><span class="emoji">${p.icon}</span><span class="grow">${esc(p.title || 'Sem título')}</span></a>`).join('') : '<div class="folder-empty">Nenhuma página ainda</div>') : ''}
+      ${f.open ? (f.pages.length ? f.pages.map((p) => `<a class="nav-item sub${act(r.kind === 'page' && r.id === p.id)}" href="#/pagina/${p.id}"><span class="emoji">${p.icon}</span><span class="grow">${esc(p.title || 'Sem título')}</span></a>`).join('') : '<div class="folder-empty">Nenhuma página ainda</div>') : ''}
     </div>`).join('');
 
   $('#sidebar').innerHTML = `
     <div class="brand"><img src="assets/logo.png" alt=""><span>Gloow Base</span></div>
     <button class="search-btn" data-act="search">${icon('search')}<span>Buscar</span><kbd>Ctrl K</kbd></button>
-    <a class="nav-item${isActive(r.type === 'home')}" href="#/">${icon('home')}<span class="grow">Início</span></a>
+    <a class="nav-item${act(r.type === 'home')}" href="#/">${icon('grid')}<span class="grow">Visão geral</span></a>
+    <a class="nav-item${act(mineActive)}" href="#/minhas">${icon('user')}<span class="grow">Minhas demandas</span></a>
+    <a class="nav-item${act(r.type === 'all')}" href="#/demandas">${icon('list')}<span class="grow">Todas as demandas</span></a>
+    <a class="nav-item${act(r.type === 'activity')}" href="#/atividade">${icon('bell')}<span class="grow">Atividade</span>${unread ? `<span class="badge" aria-label="${unread} novas">${unread > 99 ? '99+' : unread}</span>` : ''}</a>
+    <a class="nav-item${act(r.type === 'team' || (r.type === 'person' && r.id !== state.me))}" href="#/equipe">${icon('team')}<span class="grow">Equipe</span></a>
     <div class="side-section">
-      <div class="side-head"><span>Equipe</span><button class="icon-btn sm" data-act="add-person" aria-label="Adicionar pessoa">${icon('plus')}</button></div>
-      ${people || `<button class="nav-ghost" data-act="add-person">${icon('plus')} Criar meu perfil</button>`}
+      <div class="side-head"><span>Setores</span><button class="icon-btn sm" data-act="add-sector" aria-label="Novo setor">${icon('plus')}</button></div>
+      ${sectors}
     </div>
     <div class="side-section">
-      <div class="side-head"><span>Pastas</span><button class="icon-btn sm" data-act="add-folder" aria-label="Nova pasta">${icon('plus')}</button></div>
-      ${folders || `<button class="nav-ghost" data-act="add-folder">${icon('plus')} Nova pasta</button>`}
+      <div class="side-head"><span>Páginas</span><button class="icon-btn sm" data-act="add-folder" aria-label="Nova pasta">${icon('plus')}</button></div>
+      ${folders}
     </div>
-    <div class="side-foot"><button class="nav-item" data-act="settings">${icon('db')}<span class="grow">Dados e backup</span></button></div>`;
+    <div class="side-foot">
+      <button class="me-chip" data-act="choose-me">${avatar(m, 'md')}<span class="grow">${m ? esc(m.name) : 'Quem é você?'}<span class="sub">${m ? 'Trocar pessoa' : 'Escolha seu perfil'}</span></span></button>
+      <button class="icon-btn" data-act="settings" aria-label="Dados e backup" title="Dados e backup">${icon('db')}</button>
+    </div>`;
 }
 
-/* Início */
+/* Visão geral */
 function viewHome() {
   const d = new Date();
-  const h = d.getHours();
-  const hello = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
-  const people = state.people;
-  const tot = people.map(stats).reduce((a, s) => ({ done: a.done + s.done, total: a.total + s.total, held: a.held + s.held, upcoming: a.upcoming + s.upcoming }), { done: 0, total: 0, held: 0, upcoming: 0 });
-
-  const team = people.length ? `
-    <div class="stats">
-      <div class="stat"><div class="stat-num">${tot.done}<small> de ${tot.total}</small></div><div class="stat-label">demandas concluídas pela equipe</div><div class="bar"><i style="width:${tot.total ? (tot.done / tot.total) * 100 : 0}%"></i></div></div>
-      <div class="stat lav"><div class="stat-num">${tot.held}</div><div class="stat-label">${tot.held === 1 ? 'reunião realizada' : 'reuniões realizadas'}</div></div>
-      <div class="stat"><div class="stat-num">${tot.upcoming}</div><div class="stat-label">${tot.upcoming === 1 ? 'reunião agendada' : 'reuniões agendadas'}</div></div>
+  const all = stats(state.tasks);
+  const attention = state.tasks.filter((t) => isLate(t) || isToday(t)).sort(sortTasks).slice(0, 8);
+  const hasExample = state.tasks.some((t) => t.example);
+  return `<div class="page">
+    <div class="head"><div class="grow"><h1 class="h1">Visão geral</h1><p class="sub-line">${DIAS[d.getDay()]}, ${d.getDate()} de ${MESES_LONGOS[d.getMonth()]}</p></div></div>
+    ${captureBar({ placeholder: 'Nova demanda para a empresa' })}
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-num">${all.done}<small> de ${all.total}</small></div><div class="kpi-label">demandas concluídas</div><div class="bar" role="progressbar" aria-valuenow="${all.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Progresso geral"><i style="width:${all.pct}%"></i></div></div>
+      <div class="kpi"><div class="kpi-num">${all.doing + all.review}</div><div class="kpi-label">em andamento ou revisão</div></div>
+      <div class="kpi${all.late ? ' alert' : ''}"><div class="kpi-num">${all.late}</div><div class="kpi-label">${all.late === 1 ? 'atrasada' : 'atrasadas'}</div></div>
+      <div class="kpi accent"><div class="kpi-num">${all.today}</div><div class="kpi-label">para hoje</div></div>
     </div>
     <section class="section">
-      <h2 class="section-title">Equipe</h2>
-      <div class="team-grid">
-        ${people.map((p) => { const s = stats(p); return `
-          <a class="person-card" href="#/pessoa/${p.id}">
-            <div class="top">${avatar(p, 'md')}<div><h3>${esc(p.name)}</h3><div class="meta">${s.open ? plural(s.open, 'demanda aberta', 'demandas abertas') : 'Nenhuma demanda aberta'}</div></div></div>
-            <div class="line"><span>${s.done} de ${s.total} concluídas</span><span>${s.pct}%</span></div>
-            <div class="bar"><i style="width:${s.pct}%"></i></div>
-          </a>`; }).join('')}
-        <button class="add-card" data-act="add-person">${icon('plus')}Adicionar pessoa</button>
-      </div>
-    </section>` : `
-    <section class="section">
-      <div class="empty">
-        <h3>Ninguém da equipe por aqui ainda</h3>
-        <p>Crie seu perfil para organizar suas demandas, reuniões e anotações num lugar só.</p>
-        <button class="btn primary" data-act="add-person">${icon('plus')}Criar meu perfil</button>
-      </div>
-    </section>`;
+      <h2 class="h2">Progresso por setor</h2>
+      <div class="legend">${['done', 'review', 'doing', 'todo'].map((k) => `<span><i style="--c:${ST[k].color}"></i>${ST[k].label}</span>`).join('')}</div>
+      <div class="sector-rows">${state.sectors.map((s) => {
+        const st = stats(state.tasks.filter((t) => t.sectorId === s.id));
+        const seg = (k) => (st.total && st[k] ? `<i style="--c:${ST[k].color};flex-basis:${(st[k] / st.total) * 100}%" title="${ST[k].label}: ${st[k]}"></i>` : '');
+        return `<a class="sector-row" href="#/setor/${s.id}">
+          <span class="name"><span class="dot" style="--c:${s.color}"></span><span>${esc(s.name)}</span></span>
+          <span class="stack" role="img" aria-label="${esc(s.name)}: ${st.done} feitas, ${st.review} em revisão, ${st.doing} fazendo, ${st.todo} a fazer">${seg('done')}${seg('review')}${seg('doing')}${seg('todo')}</span>
+          <span class="frac">${st.done} de ${st.total}</span><span class="pct">${st.pct}%</span></a>`;
+      }).join('')}</div>
+    </section>
+    <div class="two-col">
+      <section class="section">
+        <h2 class="h2">Precisam de atenção <a href="#/demandas">Ver todas</a></h2>
+        ${attention.length ? `<div class="mini-list">${attention.map((t) => `<button class="mini" data-act="open-task" data-id="${t.id}">${t.assignee ? avatar(findPerson(t.assignee)) : ''}<span class="grow"><span class="t">${esc(t.title)}</span><span class="s">${esc(findSector(t.sectorId)?.name || 'Sem setor')}</span></span>${dueChip(t)}</button>`).join('')}</div>`
+          : '<div class="empty"><h3>Nada atrasado</h3><p>Nenhuma demanda vencida ou para hoje.</p></div>'}
+      </section>
+      <section class="section">
+        <h2 class="h2">Atividade recente <a href="#/atividade">Ver tudo</a></h2>
+        ${feed(state.activity.slice(0, 6))}
+      </section>
+    </div>
+    ${hasExample ? '<p class="example-note">As demandas mostradas são exemplos. <button data-act="clear-examples">Remover exemplos</button></p>' : ''}
+  </div>`;
+}
 
-  const recent = [
-    ...state.folders.flatMap((f) => f.pages.map((p) => ({ emoji: p.icon, title: p.title || 'Sem título', where: f.name, updated: p.updated, href: `#/pagina/${p.id}` }))),
-    ...people.flatMap((pe) => pe.notes.map((n) => ({ emoji: '📝', title: n.title || 'Anotação sem título', where: `Anotações de ${pe.name}`, updated: n.updated, href: `#/nota/${pe.id}/${n.id}` }))),
-  ].sort((a, b) => b.updated - a.updated).slice(0, 6);
+function feed(items) {
+  if (!items.length) return '<div class="empty"><h3>Sem atividade ainda</h3><p>Conclusões e conquistas da equipe aparecem aqui.</p></div>';
+  const seen = state.lastSeen || 0;
+  return `<ul class="feed">${items.map((a) => {
+    const sec = findSector(a.sector);
+    const text = {
+      done: `<b>${esc(a.actor)}</b> concluiu <b>${esc(a.task)}</b>`,
+      created: `<b>${esc(a.actor)}</b> criou <b>${esc(a.task)}</b>`,
+      status: `<b>${esc(a.task)}</b> foi para ${esc(a.extra)}`,
+      reopen: `<b>${esc(a.actor)}</b> reabriu <b>${esc(a.task)}</b>`,
+      milestone: `<b>${esc(a.extra)}</b> 🎉`,
+      person: `<b>${esc(a.actor)}</b> entrou na equipe`,
+    }[a.kind] || esc(a.extra);
+    const ic = { done: 'check', milestone: 'star', created: 'plus', status: 'arrow', reopen: 'undo', person: 'user' }[a.kind] || 'bolt';
+    return `<li class="${a.kind}${a.ts > seen ? ' unread' : ''}"><span class="ico">${icon(ic)}</span><div class="txt">${text}<div class="when">${relTime(a.ts)}${sec ? `, em ${esc(sec.name)}` : ''}</div></div></li>`;
+  }).join('')}</ul>`;
+}
 
-  return `
-    <div class="view home">
-      <header class="glow">${sparkles()}
-        <div class="wrap">
-          <p class="date-line">${DIAS[d.getDay()]}, ${d.getDate()} de ${MESES_LONGOS[d.getMonth()]}</p>
-          <h1 class="display">${hello}, equipe Gloow</h1>
-          <p class="lede">Demandas, reuniões e anotações de cada pessoa, e as páginas que a equipe divide.</p>
-        </div>
-      </header>
-      <div class="wrap">
-        ${team}
-        ${recent.length ? `<section class="section"><h2 class="section-title">Editados recentemente</h2><ul class="recent">${recent.map((x) => `
-          <li><a href="${x.href}"><span class="emoji">${x.emoji}</span><span class="grow"><span>${esc(x.title)}</span><br><span class="where">${esc(x.where)}</span></span><time>${relTime(x.updated)}</time></a></li>`).join('')}</ul></section>` : ''}
-      </div>
-    </div>`;
+/* Todas as demandas */
+function viewAll() {
+  let list = state.tasks;
+  if (ui.sector) list = list.filter((t) => (ui.sector === 'none' ? !t.sectorId : t.sectorId === ui.sector));
+  list = applyWho(list);
+  const s = stats(list);
+  return `<div class="page">
+    <div class="head"><div class="grow"><h1 class="h1">Todas as demandas</h1><p class="sub-line">${plural(s.open, 'aberta', 'abertas')}, ${plural(s.late, 'atrasada', 'atrasadas')} e ${s.pct}% concluído.</p></div></div>
+    ${captureBar({ placeholder: 'Nova demanda (use #setor para escolher onde fica)' })}
+    <div class="toolbar-row">
+      <select class="input" data-filter="sector" aria-label="Filtrar por setor"><option value="">Todos os setores</option>${state.sectors.map((x) => `<option value="${x.id}"${ui.sector === x.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="none"${ui.sector === 'none' ? ' selected' : ''}>Sem setor</option></select>
+      ${whoFilter()}<span class="spacer"></span>${viewToggle()}
+    </div>
+    ${tasksView(list, { showFront: true })}
+  </div>`;
+}
+
+/* Setor */
+function viewSector(r) {
+  const sec = findSector(r.id);
+  const all = state.tasks.filter((t) => t.sectorId === sec.id);
+  let list = r.front ? all.filter((t) => t.frontId === r.front) : all;
+  list = applyWho(list);
+  const s = stats(r.front ? all.filter((t) => t.frontId === r.front) : all);
+  const front = findFront(sec, r.front);
+  return `<div class="page">
+    <div class="head">
+      <div class="grow"><h1 class="h1"><span class="dot" style="--c:${sec.color}"></span>${esc(sec.name)}${front ? `<span style="color:var(--tinta-3);font-weight:500">/ ${esc(front.name)}</span>` : ''}</h1>
+      <p class="sub-line">${plural(s.open, 'demanda aberta', 'demandas abertas')}${s.late ? `, ${plural(s.late, 'atrasada', 'atrasadas')}` : ''}. ${s.done} de ${s.total} concluídas (${s.pct}%).</p></div>
+      <button class="btn ghost small" data-act="edit-sector" data-id="${sec.id}">${icon('edit')}Editar setor</button>
+    </div>
+    <nav class="tabs" aria-label="Frentes de ${esc(sec.name)}">
+      <a class="tab${!r.front ? ' active' : ''}" href="#/setor/${sec.id}"${!r.front ? ' aria-current="page"' : ''}>Todas<span class="n">${all.filter((t) => t.status !== 'done').length}</span></a>
+      ${sec.fronts.map((f) => { const n = all.filter((t) => t.frontId === f.id && t.status !== 'done').length; return `<a class="tab${r.front === f.id ? ' active' : ''}" href="#/setor/${sec.id}/${f.id}"${r.front === f.id ? ' aria-current="page"' : ''}>${esc(f.name)}<span class="n">${n}</span></a>`; }).join('')}
+      <button class="tab add" data-act="add-front" data-id="${sec.id}">${icon('plus')}Frente</button>
+    </nav>
+    ${captureBar({ sector: sec.id, front: r.front, placeholder: `Nova demanda em ${front ? front.name : sec.name}` })}
+    <div class="toolbar-row">${whoFilter()}<span class="spacer"></span>${viewToggle()}</div>
+    ${tasksView(list, { hideSector: true, hideFront: !!r.front })}
+  </div>`;
+}
+
+/* Atividade */
+function viewActivity() {
+  return `<div class="page narrow">
+    <div class="head"><div class="grow"><h1 class="h1">Atividade</h1><p class="sub-line">Conclusões, mudanças de status e conquistas dos setores.</p></div></div>
+    ${feed(state.activity.slice(0, 120))}
+  </div>`;
+}
+
+/* Equipe */
+function viewTeam() {
+  return `<div class="page">
+    <div class="head"><div class="grow"><h1 class="h1">Equipe</h1><p class="sub-line">Carga de demandas de cada pessoa.</p></div><button class="btn primary" data-act="add-person">${icon('plus')}Adicionar pessoa</button></div>
+    ${state.people.length ? `<div class="member team-head"><span>Pessoa</span><span>Abertas</span><span>Fazendo</span><span>Atrasadas</span><span class="bar-cell">Concluídas</span></div>
+    <div class="team">${state.people.map((p) => {
+      const s = stats(state.tasks.filter((t) => t.assignee === p.id));
+      return `<a class="member" href="#/pessoa/${p.id}"><span class="who">${avatar(p, 'md')}${esc(p.name)}${p.id === state.me ? ' <span class="chip">Você</span>' : ''}</span>
+        <span class="num">${s.open}</span><span class="num">${s.doing + s.review}</span><span class="num${s.late ? ' alert' : ''}">${s.late}</span>
+        <span class="bar-cell"><span class="bar"><i style="width:${s.pct}%"></i></span><span style="font-size:12px;color:var(--tinta-3)">${s.done} de ${s.total}</span></span></a>`;
+    }).join('')}</div>` : `<div class="empty"><h3>Ninguém na equipe ainda</h3><p>Cada pessoa cria o próprio perfil para receber demandas e acompanhar o que entregou.</p><button class="btn primary" data-act="add-person">${icon('plus')}Criar meu perfil</button></div>`}
+  </div>`;
+}
+
+/* Minhas demandas */
+function viewMine() {
+  if (me()) { setTimeout(() => go(`#/pessoa/${state.me}`)); return '<div class="page"></div>'; }
+  return `<div class="page narrow">
+    <div class="head"><div class="grow"><h1 class="h1">Minhas demandas</h1><p class="sub-line">Escolha quem é você para ver as demandas que estão com você.</p></div></div>
+    ${state.people.length ? `<div class="mini-list">${state.people.map((p) => `<button class="mini" data-act="set-me" data-id="${p.id}">${avatar(p, 'md')}<span class="grow"><span class="t">${esc(p.name)}</span></span>${icon('arrow')}</button>`).join('')}</div>
+      <p style="margin-top:16px"><button class="btn ghost" data-act="add-person">${icon('plus')}Não estou na lista</button></p>`
+    : `<div class="empty"><h3>Crie seu perfil</h3><p>Com o perfil, você recebe demandas e acompanha o que já entregou.</p><button class="btn primary" data-act="add-person">${icon('plus')}Criar meu perfil</button></div>`}
+  </div>`;
 }
 
 /* Perfil */
 function viewPerson(r) {
   const p = findPerson(r.id);
-  const s = stats(p);
-  const tabs = [['demandas', 'Demandas', s.open], ['reunioes', 'Reuniões', s.upcoming], ['anotacoes', 'Anotações', p.notes.length]];
-  const lede = s.total
-    ? `${s.open ? plural(s.open, 'demanda aberta', 'demandas abertas') : 'Tudo em dia por aqui'}${s.late ? `, ${s.late} ${s.late === 1 ? 'atrasada' : 'atrasadas'}` : ''}.`
-    : 'Comece adicionando sua primeira demanda.';
-  return `
-    <div class="view person">
-      <header class="glow">${sparkles()}
-        <div class="wrap">
-          <div class="person-head">
-            ${avatar(p, 'xl')}
-            <div class="grow"><h1 class="display">${esc(p.name)}</h1><p class="lede">${lede}</p></div>
-            <button class="btn ghost small" data-act="edit-person" data-id="${p.id}">${icon('edit')}Editar perfil</button>
-          </div>
-        </div>
-      </header>
-      <div class="wrap">
-        <div class="stats">
-          <div class="stat"><div class="stat-num">${s.done}<small> de ${s.total}</small></div><div class="stat-label">demandas concluídas</div><div class="bar" role="progressbar" aria-valuenow="${s.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Progresso das demandas"><i style="width:${s.pct}%"></i></div></div>
-          <div class="stat lav"><div class="stat-num">${s.held}</div><div class="stat-label">${s.held === 1 ? 'reunião realizada' : 'reuniões realizadas'}</div></div>
-          <div class="stat"><div class="stat-num">${s.upcoming}</div><div class="stat-label">${s.upcoming === 1 ? 'reunião agendada' : 'reuniões agendadas'}</div></div>
-        </div>
-        <nav class="tabs" aria-label="Seções do perfil">
-          ${tabs.map(([k, label, n]) => `<a class="tab${r.tab === k ? ' active' : ''}" href="#/pessoa/${p.id}/${k}"${r.tab === k ? ' aria-current="page"' : ''}>${label}${n ? `<span class="pill">${n}</span>` : ''}</a>`).join('')}
-        </nav>
-        <div class="tab-panel">${r.tab === 'reunioes' ? panelMeetings(p) : r.tab === 'anotacoes' ? panelNotes(p) : panelTasks(p)}</div>
-      </div>
-    </div>`;
-}
-
-function panelTasks(p) {
-  const f = ui.taskFilter;
-  const open = p.tasks.filter((t) => !t.done);
-  const done = p.tasks.filter((t) => t.done);
-  const byDue = (a, b) => `${a.due || '9999'}${a.time || '99'}`.localeCompare(`${b.due || '9999'}${b.time || '99'}`) || a.created - b.created;
-  const list = f === 'abertas' ? open.sort(byDue) : f === 'concluidas' ? done.sort((a, b) => b.doneAt - a.doneAt) : [...open.sort(byDue), ...done];
-  const empties = {
-    abertas: p.tasks.length ? ['Nada pendente', 'Todas as demandas foram concluídas. Adicione uma nova quando aparecer.'] : ['Nenhuma demanda ainda', 'Escreva acima o que precisa ser feito e aperte Enter.'],
-    concluidas: ['Nada concluído ainda', 'Marque uma demanda como feita e ela aparece aqui.'],
-    todas: ['Nenhuma demanda ainda', 'Escreva acima o que precisa ser feito e aperte Enter.'],
-  };
-  return `
-    <form class="add-row" data-form="add-task" data-id="${p.id}">
-      <input class="input" name="title" placeholder="Nova demanda" aria-label="Nova demanda" autocomplete="off" required>
-      ${dayField('due', '', 'aria-label="Dia da entrega (opcional)" title="Dia da entrega, ex.: 21"')}
-      ${clockField('time', '', 'Até que horas')}
-      <button class="btn primary">${icon('plus')}Adicionar</button>
-    </form>
-    <div class="seg" role="group" aria-label="Filtrar demandas">
-      ${[['abertas', `Abertas (${open.length})`], ['concluidas', `Concluídas (${done.length})`], ['todas', 'Todas']].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="filter" data-f="${k}" aria-pressed="${f === k}">${l}</button>`).join('')}
+  const mine = state.tasks.filter((t) => t.assignee === p.id);
+  const s = stats(mine);
+  const upcoming = p.meetings.filter((m) => !m.done).length;
+  const tabs = [['demandas', 'Demandas', s.open], ['reunioes', 'Reuniões', upcoming], ['anotacoes', 'Anotações', p.notes.length]];
+  const body = r.tab === 'reunioes' ? panelMeetings(p) : r.tab === 'anotacoes' ? panelNotes(p) : `
+    ${captureBar({ person: p.id, placeholder: `Nova demanda para ${p.name} (use #setor)` })}
+    <div class="toolbar-row"><span class="spacer"></span>${viewToggle()}</div>
+    ${tasksView(mine, { hidePerson: true, showFront: true, emptyTitle: 'Nenhuma demanda com essa pessoa', emptyText: 'Adicione acima ou atribua uma demanda existente pelo painel da demanda.' })}`;
+  return `<div class="page">
+    <div class="head">
+      ${avatar(p, 'lg')}
+      <div class="grow"><h1 class="h1">${esc(p.name)}${p.id === state.me ? ' <span class="chip">Você</span>' : ''}</h1><p class="sub-line">${s.open ? plural(s.open, 'demanda aberta', 'demandas abertas') : 'Nenhuma demanda aberta'}${s.late ? `, ${plural(s.late, 'atrasada', 'atrasadas')}` : ''}.</p></div>
+      <button class="btn ghost small" data-act="edit-person" data-id="${p.id}">${icon('edit')}Editar perfil</button>
     </div>
-    ${list.length ? `<ul class="task-list">${list.map((t) => {
-      const d = t.due ? dayDiff(t.due) : null;
-      const late = isLate(t);
-      const cls = late ? ' late' : !t.done && d === 0 ? ' today' : '';
-      const label = t.due ? `${late ? `Atrasada, ${dayLabel(t.due).toLowerCase()}` : dayLabel(t.due)}${t.time ? `, até ${fmtTime(t.time)}` : ''}` : '';
-      return `<li class="task${t.done ? ' done' : ''}" data-id="${t.id}">
-        <button class="check" data-act="toggle-task" data-p="${p.id}" data-id="${t.id}" aria-pressed="${!!t.done}" aria-label="${t.done ? 'Reabrir' : 'Concluir'}: ${esc(t.title)}">${icon('check')}</button>
-        <span class="task-title" contenteditable="plaintext-only" spellcheck="false" data-edit="task" data-p="${p.id}" data-id="${t.id}" role="textbox" aria-label="Título da demanda">${esc(t.title)}</span>
-        ${t.due ? `<span class="due${cls}" title="Prazo">${label}</span>` : ''}
-        <button class="icon-btn sm" data-act="del-task" data-p="${p.id}" data-id="${t.id}" aria-label="Apagar demanda">${icon('trash')}</button>
-      </li>`;
-    }).join('')}</ul>` : `<div class="empty"><h3>${empties[f][0]}</h3><p>${empties[f][1]}</p></div>`}`;
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-num">${s.done}<small> de ${s.total}</small></div><div class="kpi-label">demandas concluídas</div><div class="bar"><i style="width:${s.pct}%"></i></div></div>
+      <div class="kpi"><div class="kpi-num">${s.doing + s.review}</div><div class="kpi-label">em andamento</div></div>
+      <div class="kpi${s.late ? ' alert' : ''}"><div class="kpi-num">${s.late}</div><div class="kpi-label">${s.late === 1 ? 'atrasada' : 'atrasadas'}</div></div>
+      <div class="kpi"><div class="kpi-num">${p.meetings.filter((m) => m.done).length}</div><div class="kpi-label">reuniões realizadas</div></div>
+    </div>
+    <nav class="tabs" aria-label="Seções do perfil" style="margin-top:26px">
+      ${tabs.map(([k, label, n]) => `<a class="tab${r.tab === k ? ' active' : ''}" href="#/pessoa/${p.id}/${k}"${r.tab === k ? ' aria-current="page"' : ''}>${label}${n ? `<span class="n">${n}</span>` : ''}</a>`).join('')}
+    </nav>
+    ${body}
+  </div>`;
 }
 
 function panelMeetings(p) {
   const up = p.meetings.filter((m) => !m.done).sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
   const held = p.meetings.filter((m) => m.done).sort((a, b) => `${b.date}${b.time}`.localeCompare(`${a.date}${a.time}`));
-  const card = (m) => {
-    const da = dayNum(m.date);
-    const wd = DIAS_CURTOS[new Date(`${m.date}T12:00`).getDay()].toLowerCase();
-    const when = `${dayLabel(m.date)}${m.time ? `, às ${fmtTime(m.time)}` : ''}`;
-    return `<article class="meet${m.done ? ' done' : ''}">
-      <div class="meet-date" aria-hidden="true"><b>${da}</b><span>${wd}</span></div>
-      <div class="meet-body">
-        <h4>${esc(m.title)}</h4>
-        <div class="meet-when">${when}${m.with ? `, com ${esc(m.with)}` : ''}</div>
-        ${m.agenda ? `<p class="meet-agenda">${esc(m.agenda)}</p>` : ''}
-      </div>
+  const card = (m) => `<article class="meet${m.done ? ' done' : ''}">
+      <div class="meet-date" aria-hidden="true"><b>${dayNum(m.date)}</b><span>${DIAS_CURTOS[new Date(`${m.date}T12:00`).getDay()]}</span></div>
+      <div class="meet-body"><h4>${esc(m.title)}</h4><div class="meet-when">${dayLabel(m.date)}${m.time ? `, às ${fmtTime(m.time)}` : ''}${m.with ? `, com ${esc(m.with)}` : ''}</div>${m.agenda ? `<p class="meet-agenda">${esc(m.agenda)}</p>` : ''}</div>
       <div class="actions">
         ${m.done ? `<span class="badge-done">Realizada</span><button class="btn ghost small" data-act="toggle-meet" data-p="${p.id}" data-id="${m.id}">Reabrir</button>`
           : `<button class="btn ghost small" data-act="toggle-meet" data-p="${p.id}" data-id="${m.id}">${icon('check')}Marcar como realizada</button>`}
         <button class="icon-btn sm" data-act="edit-meet" data-p="${p.id}" data-id="${m.id}" aria-label="Editar reunião">${icon('edit')}</button>
         <button class="icon-btn sm" data-act="del-meet" data-p="${p.id}" data-id="${m.id}" aria-label="Apagar reunião">${icon('trash')}</button>
-      </div>
-    </article>`;
-  };
-  return `
-    <div class="panel-head"><span></span><button class="btn primary" data-act="add-meet" data-p="${p.id}">${icon('calendar')}Agendar reunião</button></div>
-    ${!p.meetings.length ? `<div class="empty"><h3>Nenhuma reunião agendada</h3><p>Agende a próxima reunião com data, hora e pauta. Depois marque como realizada para ela entrar na contagem.</p></div>` : ''}
+      </div></article>`;
+  return `<div class="toolbar-row"><span class="spacer"></span><button class="btn primary" data-act="add-meet" data-p="${p.id}">${icon('calendar')}Agendar reunião</button></div>
+    ${!p.meetings.length ? '<div class="empty"><h3>Nenhuma reunião agendada</h3><p>Agende com dia, hora e pauta. Depois marque como realizada.</p></div>' : ''}
     ${up.length ? `<h3 class="sub-title">Próximas</h3>${up.map(card).join('')}` : ''}
     ${held.length ? `<h3 class="sub-title">Realizadas</h3>${held.map(card).join('')}` : ''}`;
 }
 
 function panelNotes(p) {
   const notes = [...p.notes].sort((a, b) => (b.pinned - a.pinned) || b.updated - a.updated);
-  return `
-    <button class="quick-note" data-act="add-note" data-p="${p.id}">${icon('note')}Escreva uma anotação</button>
-    ${notes.length ? `<div class="notes-grid">${notes.map((n) => {
-      const txt = plainText(n.html);
-      return `<a class="note-card" href="#/nota/${p.id}/${n.id}" style="--note:${n.color}">
-        ${n.pinned ? `<span class="pin" title="Fixada">${icon('pin')}</span>` : ''}
-        ${n.title ? `<h4>${esc(n.title)}</h4>` : ''}
-        <p>${esc(txt.slice(0, 320)) || '<span style="color:var(--tinta-2)">Anotação vazia</span>'}</p>
-        <div class="when">${relTime(n.updated)}</div>
-      </a>`;
-    }).join('')}</div>` : `<div class="empty"><h3>Nenhuma anotação ainda</h3><p>Guarde ideias, links e lembretes rápidos. Cada anotação pode ter uma cor.</p></div>`}`;
+  return `<button class="quick-note" data-act="add-note" data-p="${p.id}">${icon('note')}Escreva uma anotação</button>
+    ${notes.length ? `<div class="notes-grid">${notes.map((n) => `<a class="note-card" href="#/nota/${p.id}/${n.id}" style="--note:${n.color}">
+        ${n.pinned ? `<span class="pin" title="Fixada">${icon('pin')}</span>` : ''}${n.title ? `<h4>${esc(n.title)}</h4>` : ''}
+        <p>${esc(plainText(n.html).slice(0, 320)) || '<span style="color:var(--tinta-3)">Anotação vazia</span>'}</p><div class="when">${relTime(n.updated)}</div></a>`).join('')}</div>`
+      : '<div class="empty"><h3>Nenhuma anotação ainda</h3><p>Guarde ideias, links e lembretes rápidos. Cada anotação pode ter uma cor.</p></div>'}`;
 }
 
 /* Página e anotação */
@@ -425,35 +678,20 @@ function viewDoc(r) {
   const crumbs = isNote
     ? `<a class="back-btn" href="#/pessoa/${person.id}/anotacoes" aria-label="Voltar para as anotações de ${esc(person.name)}" title="Voltar">${icon('back')}</a><a href="#/pessoa/${person.id}">${esc(person.name)}</a><span>/</span><a href="#/pessoa/${person.id}/anotacoes">Anotações</a>`
     : `<span>${esc(folder.name)}</span>`;
-  const tools = [
-    ['bold', '<b>B</b>', 'Negrito (Ctrl B)'], ['italic', '<i>I</i>', 'Itálico (Ctrl I)'], ['strikeThrough', '<s>S</s>', 'Riscado'], 'sep',
+  const tools = [['bold', '<b>B</b>', 'Negrito (Ctrl B)'], ['italic', '<i>I</i>', 'Itálico (Ctrl I)'], ['strikeThrough', '<s>S</s>', 'Riscado'], 'sep',
     ['h2', 'Título', 'Título'], ['h3', 'Subtítulo', 'Subtítulo'], ['p', 'Texto', 'Texto normal'], 'sep',
-    ['ul', '• Lista', 'Lista'], ['ol', '1. Lista', 'Lista numerada'], ['check', '☑ Checklist', 'Checklist'], ['quote', '❝ Citação', 'Citação'],
-  ];
-  return `
-    <div class="view doc">
-      <header class="glow${isNote ? ' tint-note' : ''}" ${isNote ? `style="--note:${doc.color === '#FFFFFF' ? 'var(--petala)' : doc.color}"` : ''}>${sparkles()}
-        <div class="wrap narrow">
-          <nav class="crumbs" aria-label="Você está em">${crumbs}</nav>
-          ${isNote ? '' : `<button class="doc-icon" data-act="pick-icon" aria-label="Trocar ícone da página">${doc.icon}</button>`}
-          <h1 class="display doc-title" contenteditable="plaintext-only" spellcheck="false" data-placeholder="${isNote ? 'Título da anotação' : 'Sem título'}" role="textbox" aria-label="Título">${esc(doc.title)}</h1>
-          <div class="doc-meta">
-            <span id="edited">Editado ${relTime(doc.updated)}</span>
-            <span class="spacer"></span>
-            ${isNote ? `
-              <span class="swatches" role="group" aria-label="Cor da anotação">${NOTE_COLORS.map(([n, c]) => `<button class="swatch${doc.color === c ? ' on' : ''}" style="--sw:${c}" data-act="note-color" data-c="${c}" aria-label="${n}" aria-pressed="${doc.color === c}"></button>`).join('')}</span>
-              <button class="btn ghost small" data-act="pin-note" aria-pressed="${!!doc.pinned}">${icon('pin')}${doc.pinned ? 'Desafixar' : 'Fixar'}</button>` : ''}
-            <button class="btn danger small" data-act="del-doc">${icon('trash')}Apagar</button>
-          </div>
-        </div>
-      </header>
-      <div class="wrap narrow">
-        <div class="toolbar" role="toolbar" aria-label="Formatação">
-          ${tools.map((t) => (t === 'sep' ? '<span class="sep"></span>' : `<button type="button" data-cmd="${t[0]}" title="${t[2]}" aria-label="${t[2]}">${t[1]}</button>`)).join('')}
-        </div>
-        <div class="editor" contenteditable="true" data-placeholder="Comece a escrever…" role="textbox" aria-multiline="true" aria-label="Conteúdo">${doc.html}</div>
-      </div>
-    </div>`;
+    ['ul', '• Lista', 'Lista'], ['ol', '1. Lista', 'Lista numerada'], ['check', '☑ Checklist', 'Checklist'], ['quote', '❝ Citação', 'Citação']];
+  return `<div class="page narrow">
+    <nav class="crumbs" aria-label="Você está em">${crumbs}</nav>
+    ${isNote ? '' : `<button class="doc-icon" data-act="pick-icon" aria-label="Trocar ícone da página">${doc.icon}</button>`}
+    <h1 class="doc-title" contenteditable="plaintext-only" spellcheck="false" data-placeholder="${isNote ? 'Título da anotação' : 'Sem título'}" role="textbox" aria-label="Título">${esc(doc.title)}</h1>
+    <div class="doc-meta"><span id="edited">Editado ${relTime(doc.updated)}</span><span class="spacer"></span>
+      ${isNote ? `<span class="swatches" role="group" aria-label="Cor da anotação">${NOTE_COLORS.map(([n, c]) => `<button class="swatch${doc.color === c ? ' on' : ''}" style="--sw:${c}" data-act="note-color" data-c="${c}" aria-label="${n}" aria-pressed="${doc.color === c}"></button>`).join('')}</span>
+        <button class="btn ghost small" data-act="pin-note" aria-pressed="${!!doc.pinned}">${icon('pin')}${doc.pinned ? 'Desafixar' : 'Fixar'}</button>` : ''}
+      <button class="btn danger small" data-act="del-doc">${icon('trash')}Apagar</button></div>
+    <div class="ed-toolbar" role="toolbar" aria-label="Formatação">${tools.map((t) => (t === 'sep' ? '<span class="sep"></span>' : `<button type="button" data-cmd="${t[0]}" title="${t[2]}" aria-label="${t[2]}">${t[1]}</button>`)).join('')}</div>
+    <div class="editor" contenteditable="true" data-placeholder="Comece a escrever…" role="textbox" aria-multiline="true" aria-label="Conteúdo">${doc.html}</div>
+  </div>`;
 }
 
 function setupEditor(r) {
@@ -464,23 +702,16 @@ function setupEditor(r) {
   const checkEmpty = () => editor.classList.toggle('is-empty', !editor.textContent.trim() && !editor.querySelector('li, h2, h3'));
   checkEmpty();
   document.execCommand('defaultParagraphSeparator', false, 'p');
-
-  title.addEventListener('input', () => {
-    doc.title = title.textContent.replace(/\n/g, ' ');
-    touch();
-    renderSidebar(r);
-    document.title = `${doc.title || 'Sem título'} | Gloow Base`;
-  });
+  title.addEventListener('input', () => { doc.title = title.textContent.replace(/\n/g, ' '); touch(); renderSidebar(r); document.title = `${doc.title || 'Sem título'} | Gloow Base`; });
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); editor.focus(); } });
   editor.addEventListener('input', (e) => {
     if (e.inputType === 'insertParagraph') {
-      const b = getSelection().anchorNode?.parentElement?.closest('h2, h3, blockquote') || (getSelection().anchorNode?.nodeType === 1 && getSelection().anchorNode.closest('h2, h3, blockquote'));
-      if (b && !b.textContent.replace(/\u200B/g, '').trim()) document.execCommand('formatBlock', false, '<p>');
+      const n = getSelection().anchorNode;
+      const b = n?.nodeType === 1 ? n.closest('h2, h3, blockquote') : n?.parentElement?.closest('h2, h3, blockquote');
+      if (b && !b.textContent.replace(/​/g, '').trim()) document.execCommand('formatBlock', false, '<p>');
     }
     doc.html = editor.innerHTML; checkEmpty(); touch();
   });
-
-  // Atalhos tipo Markdown no começo da linha: "# ", "## ", "- ", "1. ", "[] ", "> "
   editor.addEventListener('keydown', (e) => {
     if (e.key !== ' ') return;
     const sel = getSelection();
@@ -488,8 +719,7 @@ function setupEditor(r) {
     const node = sel.anchorNode;
     if (!node || node.nodeType !== 3) return;
     const before = node.textContent.slice(0, sel.anchorOffset);
-    const map = { '#': 'h2', '##': 'h3', '-': 'ul', '*': 'ul', '1.': 'ol', '[]': 'check', '>': 'quote' };
-    const cmd = map[before];
+    const cmd = { '#': 'h2', '##': 'h3', '-': 'ul', '*': 'ul', '1.': 'ol', '[]': 'check', '>': 'quote' }[before];
     if (!cmd) return;
     const block = node.parentElement.closest('p, h2, h3, div, li, blockquote');
     if (block && block !== editor && !block.textContent.startsWith(before)) return;
@@ -498,21 +728,15 @@ function setupEditor(r) {
     document.execCommand('delete');
     runCmd(cmd);
   });
-
-  // marcar itens do checklist clicando na caixinha
   editor.addEventListener('click', (e) => {
     const li = e.target.closest('ul.checklist > li');
-    if (!li) return;
-    if (e.clientX - li.getBoundingClientRect().left > 26) return;
-    li.classList.toggle('checked');
-    doc.html = editor.innerHTML; touch();
+    if (!li || e.clientX - li.getBoundingClientRect().left > 26) return;
+    li.classList.toggle('checked'); doc.html = editor.innerHTML; touch();
   });
-
-  $$('.toolbar [data-cmd]').forEach((b) => {
+  $$('.ed-toolbar [data-cmd]').forEach((b) => {
     b.addEventListener('mousedown', (e) => e.preventDefault());
     b.addEventListener('click', () => { if (!editor.contains(getSelection().anchorNode)) editor.focus(); runCmd(b.dataset.cmd); });
   });
-
   function runCmd(cmd) {
     const block = (tag) => document.execCommand('formatBlock', false, `<${tag}>`);
     const inList = () => getSelection().anchorNode?.parentElement?.closest('ul, ol');
@@ -521,10 +745,7 @@ function setupEditor(r) {
     switch (cmd) {
       case 'h2': case 'h3': case 'p': block(cmd); break;
       case 'quote': block('blockquote'); break;
-      case 'ul': {
-        const l = inList(); if (l?.classList.contains('checklist')) l.classList.remove('checklist');
-        else document.execCommand('insertUnorderedList'); break;
-      }
+      case 'ul': { const l = inList(); if (l?.classList.contains('checklist')) l.classList.remove('checklist'); else document.execCommand('insertUnorderedList'); break; }
       case 'ol': document.execCommand('insertOrderedList'); break;
       case 'check': {
         let l = inList();
@@ -537,34 +758,219 @@ function setupEditor(r) {
     unwrapLists();
     doc.html = editor.innerHTML; checkEmpty(); touch();
   }
-
   // O Chrome às vezes cria <p><ul>…</ul></p>; isso quebra o Enter. Desembrulha mantendo o cursor.
   function unwrapLists() {
     const bad = $$('p > ul, p > ol, h2 > ul, h2 > ol, h3 > ul, h3 > ol', editor);
     if (!bad.length) return;
-    const sel = getSelection();
-    const node = sel.anchorNode; const off = sel.anchorOffset;
-    bad.forEach((l) => { const wrap = l.parentElement; if (wrap.isConnected) wrap.replaceWith(...wrap.childNodes); });
+    const sel = getSelection(); const node = sel.anchorNode; const off = sel.anchorOffset;
+    bad.forEach((l) => { const w = l.parentElement; if (w.isConnected) w.replaceWith(...w.childNodes); });
     if (node && editor.contains(node)) sel.collapse(node, off);
   }
-
   if (!doc.title) title.focus();
 }
 
+/* ───────── Demandas: ações ───────── */
+function addTask(fields) {
+  const t = { id: uid(), title: fields.title, sectorId: fields.sectorId || null, frontId: fields.frontId || null, assignee: fields.assignee || null, status: 'todo', priority: fields.priority || '', due: fields.due || '', time: fields.time || '', desc: '', created: now(), doneAt: null };
+  state.tasks.push(t);
+  logAct({ kind: 'created', task: t.title, taskId: t.id, sector: t.sectorId });
+  const sec = findSector(t.sectorId);
+  if (sec) syncMilestones(sec, state, true);
+  save();
+  return t;
+}
+function setStatus(t, status) {
+  const was = t.status;
+  if (was === status) return;
+  t.status = status;
+  t.doneAt = status === 'done' ? now() : null;
+  if (status === 'done') logAct({ kind: 'done', task: t.title, taskId: t.id, sector: t.sectorId });
+  else if (was === 'done') logAct({ kind: 'reopen', task: t.title, taskId: t.id, sector: t.sectorId });
+  else logAct({ kind: 'status', task: t.title, taskId: t.id, sector: t.sectorId, extra: ST[status].label });
+  const sec = findSector(t.sectorId);
+  if (sec) syncMilestones(sec, state, status !== 'done');
+  save();
+}
+function deleteTask(t) {
+  const snap = snapshot();
+  state.tasks = state.tasks.filter((x) => x !== t);
+  const sec = findSector(t.sectorId);
+  if (sec) syncMilestones(sec, state, true);
+  save(); render(); toast('Demanda apagada', snap);
+}
+
+/* Painel lateral da demanda */
+function openTask(id) {
+  const t = findTask(id);
+  if (!t) return;
+  closeDrawer();
+  const dlg = document.createElement('dialog');
+  dlg.className = 'modal drawer';
+  dlg.setAttribute('aria-label', 'Demanda');
+  const opt = (v, l, sel) => `<option value="${v}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`;
+  const frontOpts = () => { const sec = findSector(t.sectorId); return opt('', 'Nenhuma', t.frontId || '') + (sec ? sec.fronts.map((f) => opt(f.id, f.name, t.frontId)).join('') : ''); };
+  dlg.innerHTML = `
+    <div class="drawer-head"><span class="grow">Demanda</span><button class="icon-btn" data-close aria-label="Fechar">${icon('x')}</button></div>
+    <div class="drawer-body">
+      <textarea class="drawer-title" rows="1" aria-label="Título da demanda">${esc(t.title)}</textarea>
+      <div class="props">
+        <label class="k" for="d-st">Status</label><select id="d-st" class="input">${STATUS.map(([k, l]) => opt(k, l, t.status)).join('')}</select>
+        <label class="k" for="d-who">Responsável</label><select id="d-who" class="input">${opt('', 'Sem responsável', t.assignee || '')}${state.people.map((p) => opt(p.id, p.name, t.assignee)).join('')}</select>
+        <label class="k" for="d-sec">Setor</label><select id="d-sec" class="input">${opt('', 'Sem setor', t.sectorId || '')}${state.sectors.map((s) => opt(s.id, s.name, t.sectorId)).join('')}</select>
+        <label class="k" for="d-fr">Frente</label><select id="d-fr" class="input">${frontOpts()}</select>
+        <label class="k" for="d-pr">Prioridade</label><select id="d-pr" class="input">${opt('', 'Sem prioridade', t.priority || '')}${Object.entries(PRIO).map(([k, l]) => opt(k, l, t.priority)).join('')}</select>
+        <span class="k">Prazo</span><div class="due-pair">${dayField('d-day', t.due ? dayNum(t.due) : '', 'aria-label="Dia do prazo"')}${clockField('d-time', t.time, 'Até que horas')}</div>
+      </div>
+      <div class="field"><label for="d-desc">Descrição</label><textarea id="d-desc" placeholder="Contexto, links, o que precisa ser entregue">${esc(t.desc)}</textarea></div>
+    </div>
+    <div class="drawer-foot"><span>Criada ${relTime(t.created)}${t.doneAt ? `, concluída ${relTime(t.doneAt)}` : ''}</span><button class="btn danger small" data-del>${icon('trash')}Apagar</button></div>`;
+  document.body.append(dlg);
+  const refresh = () => { save(); renderBehind(); };
+  const ta = $('.drawer-title', dlg);
+  const grow = () => { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight}px`; };
+  ta.addEventListener('input', () => { grow(); const v = ta.value.replace(/\n/g, ' ').trim(); if (v) { t.title = v; refresh(); } });
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ta.blur(); } });
+  $('#d-st', dlg).addEventListener('change', (e) => { setStatus(t, e.target.value); renderBehind(); });
+  $('#d-who', dlg).addEventListener('change', (e) => { t.assignee = e.target.value || null; refresh(); });
+  $('#d-sec', dlg).addEventListener('change', (e) => {
+    const old = findSector(t.sectorId);
+    t.sectorId = e.target.value || null; t.frontId = null;
+    $('#d-fr', dlg).innerHTML = frontOpts();
+    if (old) syncMilestones(old, state, true);
+    if (findSector(t.sectorId)) syncMilestones(findSector(t.sectorId), state, true);
+    refresh();
+  });
+  $('#d-fr', dlg).addEventListener('change', (e) => { t.frontId = e.target.value || null; refresh(); });
+  $('#d-pr', dlg).addEventListener('change', (e) => { t.priority = e.target.value; refresh(); });
+  $('input[name="d-day"]', dlg).addEventListener('change', (e) => {
+    const v = e.target.value.trim();
+    if (!v) { t.due = ''; t.time = ''; refresh(); return; }
+    const iso = resolveDay(v, t.due);
+    if (!iso) { toast('Digite um dia entre 1 e 31, por exemplo 21.'); e.target.value = t.due ? dayNum(t.due) : ''; return; }
+    t.due = iso; refresh();
+  });
+  $('input[name="d-time"]', dlg).addEventListener('change', (e) => {
+    t.time = e.target.value;
+    if (t.time && !t.due) { t.due = todayISO(); $('input[name="d-day"]', dlg).value = dayNum(t.due); }
+    refresh();
+  });
+  $('#d-desc', dlg).addEventListener('input', (e) => { t.desc = e.target.value; save(); });
+  $('[data-close]', dlg).addEventListener('click', () => dlg.close());
+  $('[data-del]', dlg).addEventListener('click', async () => {
+    const ok = await confirmBox('Apagar esta demanda?', `"${t.title}" será apagada. Você pode desfazer logo em seguida.`, 'Apagar demanda');
+    if (!ok) return;
+    dlg.close(); deleteTask(t);
+  });
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', () => { dlg.remove(); render(); });
+  dlg.showModal();
+  grow();
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+function closeDrawer() { $$('dialog.drawer').forEach((d) => d.close()); }
+function renderBehind() {
+  const r = route();
+  renderSidebar(r);
+  if (r.type !== 'doc') { const sc = $('#main').scrollTop; $('#main').innerHTML = ({ home: viewHome, all: viewAll, activity: viewActivity, team: viewTeam, sector: viewSector, person: viewPerson, mine: viewMine })[r.type](r); $('#main').scrollTop = sc; }
+}
+
+/* ───────── Campos de dia e reloginho ───────── */
+const dayField = (name, value = '', extra = '') => `<input class="input day" name="${name}" value="${value}" inputmode="numeric" maxlength="2" placeholder="Dia" autocomplete="off" ${extra}>`;
+const clockField = (name, value = '', label = 'Horário') => `<div class="clock">
+  <input type="hidden" name="${name}" value="${value || ''}">
+  <button type="button" class="input clock-btn${value ? ' has' : ''}" data-act="clock-open" aria-haspopup="dialog" aria-expanded="false" aria-label="${label}">${icon('clock')}<span>${value ? fmtTime(value) : label}</span></button>
+</div>`;
+function openClock(el) {
+  const wrap = el.closest('.clock');
+  const open = $('.clock-pop', wrap);
+  closeClocks();
+  if (open) return;
+  const input = $('input', wrap);
+  const ROW = 40;
+  const [h0, m0] = (input.value || '09:00').split(':');
+  const hours = Array.from({ length: 24 }, (_, i) => pad(i));
+  const mins = Array.from({ length: 60 }, (_, i) => pad(i));
+  const wheel = (items, cur, label, key) => `<div class="wheel" data-w="${key}" tabindex="0" role="listbox" aria-label="${label}">
+    <div class="wheel-pad"></div>${items.map((x) => `<div class="wheel-item${x === cur ? ' on' : ''}" role="option" data-v="${x}" aria-selected="${x === cur}">${x}</div>`).join('')}<div class="wheel-pad"></div></div>`;
+  const pop = document.createElement('div');
+  pop.className = 'clock-pop';
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', 'Escolher horário');
+  pop.innerHTML = `<div class="wheel-title">${esc(el.getAttribute('aria-label'))}</div>
+    <div class="wheels">${wheel(hours, h0, 'Hora', 'h')}<span class="wheel-colon" aria-hidden="true">:</span>${wheel(mins, m0, 'Minutos', 'm')}</div>
+    <div class="clock-foot"><button type="button" data-clear>Sem horário</button><button type="button" data-ok class="ok">Pronto</button></div>`;
+  wrap.append(pop);
+  el.setAttribute('aria-expanded', 'true');
+  const wheels = $$('.wheel', pop);
+  const val = { h: h0, m: m0 };
+  let ready = false;
+  const set = (v) => {
+    if (input.value === v) return;
+    input.value = v;
+    el.classList.toggle('has', !!v);
+    $('span', el).textContent = v ? fmtTime(v) : el.getAttribute('aria-label');
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const paint = (w) => {
+    const center = w.scrollTop + w.clientHeight / 2;
+    $$('.wheel-item', w).forEach((it) => {
+      const d = (it.offsetTop + ROW / 2 - center) / ROW;
+      it.style.transform = `rotateX(${Math.max(-70, Math.min(70, -d * 22))}deg)`;
+      it.style.opacity = Math.max(0.18, 1 - Math.abs(d) * 0.3);
+    });
+  };
+  wheels.forEach((w) => {
+    const key = w.dataset.w;
+    const items = $$('.wheel-item', w);
+    w.scrollTop = items.findIndex((it) => it.dataset.v === val[key]) * ROW;
+    paint(w);
+    let tmr;
+    w.addEventListener('scroll', () => {
+      paint(w);
+      const i = Math.max(0, Math.min(items.length - 1, Math.round(w.scrollTop / ROW)));
+      const v = items[i].dataset.v;
+      if (v !== val[key]) {
+        items.forEach((it) => { const on = it === items[i]; it.classList.toggle('on', on); it.setAttribute('aria-selected', on); });
+        val[key] = v;
+      }
+      clearTimeout(tmr);
+      tmr = setTimeout(() => { if (ready) set(`${val.h}:${val.m}`); }, 120);
+    }, { passive: true });
+    w.addEventListener('click', (e) => { const it = e.target.closest('.wheel-item'); if (it) w.scrollTo({ top: items.indexOf(it) * ROW, behavior: 'smooth' }); });
+    w.addEventListener('keydown', (e) => {
+      const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 5, PageUp: -5 }[e.key];
+      if (step) { e.preventDefault(); w.scrollTo({ top: w.scrollTop + step * ROW, behavior: 'smooth' }); }
+      if (e.key === 'Enter') { e.preventDefault(); set(`${val.h}:${val.m}`); closeClocks(); el.focus(); }
+    });
+  });
+  requestAnimationFrame(() => { ready = true; });
+  pop.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const b = e.target.closest('button');
+    if (!b) return;
+    set('clear' in b.dataset ? '' : `${val.h}:${val.m}`);
+    closeClocks(); el.focus();
+  });
+  wheels[0].focus();
+}
+function closeClocks() {
+  $$('.clock-pop').forEach((pop) => { pop.parentElement.querySelector('.clock-btn')?.setAttribute('aria-expanded', 'false'); pop.replaceWith(); });
+}
+
 /* ───────── Janelas ───────── */
-function modal({ title, body, actions = [], wide = false, cls = '' }) {
+function modal({ title, body, actions = [], wide = false }) {
   return new Promise((resolve) => {
     const dlg = document.createElement('dialog');
-    dlg.className = `modal ${wide ? 'wide' : ''} ${cls}`;
+    dlg.className = `modal ${wide ? 'wide' : ''}`;
     dlg.innerHTML = `<form method="dialog">
       <div class="modal-body">${title ? `<h2>${title}</h2>` : ''}${body}</div>
-      ${actions.length ? `<div class="modal-actions">${actions.map((a, i) => `<button class="btn ${a.kind || 'ghost'} ${a.left ? 'left' : ''}" value="${i}" ${a.submit ? '' : 'formnovalidate'} type="${a.submit ? 'submit' : 'button'}" data-i="${i}">${a.label}</button>`).join('')}</div>` : ''}
+      ${actions.length ? `<div class="modal-actions">${actions.map((a, i) => `<button class="btn ${a.kind || 'ghost'} ${a.left ? 'left' : ''}" type="${a.submit ? 'submit' : 'button'}" data-i="${i}">${a.label}</button>`).join('')}</div>` : ''}
     </form>`;
     document.body.append(dlg);
     let result = null;
-    const form = $('form', dlg);
     const finish = (val) => { result = val; dlg.close(); };
-    form.addEventListener('submit', (e) => {
+    $('form', dlg).addEventListener('submit', (e) => {
       e.preventDefault();
       const a = actions.find((x) => x.submit);
       if (!a) return;
@@ -578,10 +984,10 @@ function modal({ title, body, actions = [], wide = false, cls = '' }) {
     }));
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
     dlg.addEventListener('close', () => { dlg.remove(); resolve(result); });
-    dlg.showModal();
-    const first = $('input:not([type=radio]):not([type=file]), textarea', dlg);
-    if (first) { first.focus(); first.select?.(); }
     dlg._finish = finish;
+    dlg.showModal();
+    const first = $('input:not([type=radio]):not([type=file]):not([type=hidden]), textarea', dlg);
+    if (first) { first.focus(); first.select?.(); }
   });
 }
 const confirmBox = (title, text, cta) => modal({
@@ -590,7 +996,7 @@ const confirmBox = (title, text, cta) => modal({
 });
 const askText = (title, label, value = '', cta = 'Salvar') => modal({
   title: esc(title),
-  body: `<div class="field"><label for="ask">${esc(label)}</label><input id="ask" name="v" value="${esc(value)}" required maxlength="80" autocomplete="off"></div>`,
+  body: `<div class="field"><label for="ask">${esc(label)}</label><input id="ask" value="${esc(value)}" required maxlength="80" autocomplete="off"></div>`,
   actions: [{ label: 'Cancelar' }, { label: esc(cta), kind: 'primary', submit: true, onClick: (d) => $('#ask', d).value.trim() || false }],
 });
 
@@ -599,9 +1005,18 @@ function toast(msg, undoSnap) {
   el.className = 'toast';
   el.innerHTML = `<span>${esc(msg)}</span>${undoSnap ? '<button type="button">Desfazer</button>' : ''}`;
   $('#toasts').replaceChildren(el);
-  const kill = () => el.remove();
-  if (undoSnap) $('button', el).addEventListener('click', () => { restore(undoSnap); kill(); });
-  setTimeout(kill, 5000);
+  if (undoSnap) $('button', el).addEventListener('click', () => { restore(undoSnap); el.remove(); });
+  setTimeout(() => el.remove(), 5000);
+}
+function celebrate(msg) {
+  setTimeout(() => {
+    const el = document.createElement('div');
+    el.className = 'toast celebrate';
+    el.setAttribute('role', 'status');
+    el.innerHTML = `<span class="big" aria-hidden="true">🎉</span><span>${esc(msg)}</span>`;
+    $('#toasts').replaceChildren(el);
+    setTimeout(() => el.remove(), 6500);
+  }, 350);
 }
 
 /* Pessoa */
@@ -613,42 +1028,108 @@ async function personForm(p) {
   actions.push({ label: p ? 'Salvar' : 'Criar perfil', kind: 'primary', submit: true, onClick: (d) => {
     const name = $('#pname', d).value.trim();
     if (!name) { $('#pname', d).focus(); return false; }
-    return { name, color: $('input[name=color]:checked', d).value };
+    return { name, color: $('input[name=color]:checked', d).value, isMe: $('#pme', d)?.checked };
   } });
   const res = await modal({
-    title: p ? 'Editar perfil' : 'Novo perfil',
+    title: p ? 'Editar perfil' : 'Nova pessoa',
     body: `<div class="field"><label for="pname">Nome</label><input id="pname" value="${esc(p?.name || '')}" placeholder="Como a equipe te chama" maxlength="40" required autocomplete="off"></div>
-      <div class="field"><label id="clabel">Cor</label><div class="color-pick" role="radiogroup" aria-labelledby="clabel">${PERSON_COLORS.map(([n, c]) => `<label title="${n}"><input type="radio" name="color" value="${c}" aria-label="${n}" ${c === color ? 'checked' : ''}><span style="--sw:${c}"></span></label>`).join('')}</div></div>`,
+      <div class="field"><span class="lbl" id="clabel">Cor</span><div class="color-pick" role="radiogroup" aria-labelledby="clabel">${PERSON_COLORS.map(([n, c]) => `<label title="${n}"><input type="radio" name="color" value="${c}" aria-label="${n}" ${c === color ? 'checked' : ''}><span style="--sw:${c}"></span></label>`).join('')}</div></div>
+      ${!p ? `<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" id="pme" ${state.me ? '' : 'checked'}> Este perfil sou eu</label>` : ''}`,
     actions,
+  });
+  if (!res) return null;
+  if (res === 'delete') {
+    const ok = await confirmBox(`Apagar o perfil de ${p.name}?`, 'As demandas dessa pessoa ficam sem responsável. Reuniões e anotações dela são apagadas.', 'Apagar perfil');
+    if (!ok) return null;
+    const snap = snapshot();
+    state.people = state.people.filter((x) => x.id !== p.id);
+    state.tasks.forEach((t) => { if (t.assignee === p.id) t.assignee = null; });
+    if (state.me === p.id) state.me = null;
+    save(); go('#/equipe'); toast('Perfil apagado', snap);
+    return null;
+  }
+  if (p) { p.name = res.name; p.color = res.color; save(); render(); toast('Perfil salvo'); return p; }
+  const np = { id: uid(), name: res.name, color: res.color, meetings: [], notes: [] };
+  state.people.push(np);
+  if (res.isMe) state.me = np.id;
+  state.activity.unshift({ id: uid(), ts: now(), kind: 'person', actor: np.name });
+  save(); go(`#/pessoa/${np.id}`); toast('Perfil criado');
+  return np;
+}
+async function chooseMe() {
+  if (!state.people.length) { personForm(); return; }
+  const res = await modal({
+    title: 'Quem é você?',
+    body: `<p>Suas demandas aparecem em Minhas demandas, e o que você fizer fica registrado com seu nome na Atividade.</p>
+      <div class="mini-list">${state.people.map((p) => `<button type="button" class="mini" data-pick="${p.id}">${avatar(p, 'md')}<span class="grow"><span class="t">${esc(p.name)}</span></span>${p.id === state.me ? '<span class="chip">Você</span>' : ''}</button>`).join('')}</div>`,
+    actions: [{ label: 'Criar novo perfil', left: true, onClick: () => 'new' }, { label: 'Fechar' }],
+  });
+  if (res === 'new') personForm();
+  else if (res) { state.me = res; save(); go(`#/pessoa/${res}`); toast(`Agora você está como ${findPerson(res).name}`); }
+}
+
+/* Setor */
+async function sectorForm(sec) {
+  const color = sec?.color || SECTOR_COLORS[state.sectors.length % SECTOR_COLORS.length][1];
+  const fronts = sec ? sec.fronts.map((f) => ({ ...f })) : [];
+  const res = await modal({
+    title: sec ? 'Editar setor' : 'Novo setor',
+    wide: true,
+    body: `<div class="field"><label for="sname">Nome do setor</label><input id="sname" value="${esc(sec?.name || '')}" placeholder="Ex.: Financeiro" maxlength="40" required autocomplete="off"></div>
+      <div class="field"><span class="lbl" id="sclabel">Cor</span><div class="color-pick" role="radiogroup" aria-labelledby="sclabel">${SECTOR_COLORS.map(([n, c]) => `<label title="${n}"><input type="radio" name="scolor" value="${c}" aria-label="${n}" ${c === color ? 'checked' : ''}><span style="--sw:${c}"></span></label>`).join('')}</div></div>
+      <div class="field"><span class="lbl">Frentes de trabalho</span><div class="front-list" id="flist">${fronts.map((f) => `<div class="fr"><input class="input" data-fid="${f.id}" value="${esc(f.name)}" aria-label="Nome da frente" maxlength="40"><button type="button" class="icon-btn" data-rm aria-label="Remover frente">${icon('trash')}</button></div>`).join('')}</div>
+      <button type="button" class="btn ghost small" id="addfr">${icon('plus')}Adicionar frente</button></div>`,
+    actions: [...(sec ? [{ label: 'Apagar setor', kind: 'danger', left: true, onClick: () => 'delete' }] : []), { label: 'Cancelar' },
+      { label: sec ? 'Salvar' : 'Criar setor', kind: 'primary', submit: true, onClick: (d) => {
+        const name = $('#sname', d).value.trim();
+        if (!name) { $('#sname', d).focus(); return false; }
+        return { name, color: $('input[name=scolor]:checked', d).value, fronts: $$('#flist input', d).map((i) => ({ id: i.dataset.fid || uid(), name: i.value.trim() })).filter((f) => f.name) };
+      } }],
   });
   if (!res) return;
   if (res === 'delete') {
-    const ok = await confirmBox(`Apagar o perfil de ${p.name}?`, 'As demandas, reuniões e anotações dessa pessoa também serão apagadas.', 'Apagar perfil');
+    const n = state.tasks.filter((t) => t.sectorId === sec.id).length;
+    const ok = await confirmBox(`Apagar o setor ${sec.name}?`, n ? `${plural(n, 'demanda fica', 'demandas ficam')} sem setor. Nada é apagado além do setor.` : 'O setor está vazio.', 'Apagar setor');
     if (!ok) return;
     const snap = snapshot();
-    state.people = state.people.filter((x) => x.id !== p.id);
-    save(); go('#/'); toast('Perfil apagado', snap);
+    state.sectors = state.sectors.filter((s) => s !== sec);
+    state.tasks.forEach((t) => { if (t.sectorId === sec.id) { t.sectorId = null; t.frontId = null; } });
+    save(); go('#/'); toast('Setor apagado', snap);
     return;
   }
-  if (p) { Object.assign(p, res); save(); render(); toast('Perfil salvo'); }
-  else {
-    const np = { id: uid(), ...res, tasks: [], meetings: [], notes: [] };
-    state.people.push(np); save(); go(`#/pessoa/${np.id}`); toast('Perfil criado');
+  if (sec) {
+    sec.name = res.name; sec.color = res.color;
+    const keep = new Set(res.fronts.map((f) => f.id));
+    state.tasks.forEach((t) => { if (t.sectorId === sec.id && t.frontId && !keep.has(t.frontId)) t.frontId = null; });
+    sec.fronts = res.fronts.map((f) => ({ ...(findFront(sec, f.id) || {}), id: f.id, name: f.name }));
+    save(); render(); toast('Setor salvo');
+  } else {
+    const ns = { id: uid(), name: res.name, color: res.color, ms: {}, fronts: res.fronts.map((f) => ({ id: f.id, name: f.name })) };
+    state.sectors.push(ns); save(); go(`#/setor/${ns.id}`); toast('Setor criado');
   }
 }
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#addfr')) {
+    const div = document.createElement('div');
+    div.className = 'fr';
+    div.innerHTML = `<input class="input" value="" placeholder="Nome da frente" aria-label="Nome da frente" maxlength="40"><button type="button" class="icon-btn" data-rm aria-label="Remover frente">${icon('trash')}</button>`;
+    $('#flist').append(div); $('input', div).focus();
+  }
+  const rm = e.target.closest('#flist [data-rm]');
+  if (rm) rm.parentElement.replaceWith();
+});
 
 /* Reunião */
 async function meetingForm(p, m) {
   const res = await modal({
     title: m ? 'Editar reunião' : 'Agendar reunião',
     wide: true,
-    body: `
-      <div class="field"><label for="mt">Assunto</label><input id="mt" value="${esc(m?.title || '')}" placeholder="Ex.: Alinhamento de conteúdo" required maxlength="100" autocomplete="off"></div>
+    body: `<div class="field"><label for="mt">Assunto</label><input id="mt" value="${esc(m?.title || '')}" placeholder="Ex.: Alinhamento de conteúdo" required maxlength="100" autocomplete="off"></div>
       <div class="field-row">
         <div class="field"><label for="md">Dia</label>${dayField('md', m ? dayNum(m.date) : '', 'id="md" placeholder="Ex.: 21" required')}</div>
-        <div class="field"><label>Hora</label>${clockField('mh', m?.time || '', 'Escolher hora')}</div>
+        <div class="field"><span class="lbl">Hora</span>${clockField('mh', m?.time || '', 'Escolher hora')}</div>
       </div>
-      <div class="field"><label for="mw">Com quem (opcional)</label><input id="mw" value="${esc(m?.with || '')}" placeholder="Ex.: equipe de design" maxlength="80" autocomplete="off"></div>
+      <div class="field"><label for="mw">Com quem (opcional)</label><input id="mw" value="${esc(m?.with || '')}" placeholder="Ex.: time de tráfego" maxlength="80" autocomplete="off"></div>
       <div class="field"><label for="ma">Pauta (opcional)</label><textarea id="ma" placeholder="O que vai ser conversado">${esc(m?.agenda || '')}</textarea></div>`,
     actions: [{ label: 'Cancelar' }, { label: m ? 'Salvar' : 'Agendar', kind: 'primary', submit: true, onClick: (d) => {
       const title = $('#mt', d).value.trim();
@@ -660,8 +1141,7 @@ async function meetingForm(p, m) {
     } }],
   });
   if (!res) return;
-  if (m) { Object.assign(m, res); toast('Reunião salva'); }
-  else { p.meetings.push({ id: uid(), done: false, ...res }); toast('Reunião agendada'); }
+  if (m) { Object.assign(m, res); toast('Reunião salva'); } else { p.meetings.push({ id: uid(), done: false, ...res }); toast('Reunião agendada'); }
   save(); render();
 }
 
@@ -669,58 +1149,50 @@ async function meetingForm(p, m) {
 function openSearch() {
   if ($('dialog.search')) return;
   const items = [
-    ...state.people.map((p) => ({ g: 'Pessoas', emoji: avatar(p), t: p.name, s: 'Perfil', href: `#/pessoa/${p.id}` })),
-    ...state.people.flatMap((p) => p.tasks.map((t) => ({ g: 'Demandas', emoji: t.done ? '✅' : '⬜', t: t.title, s: `${p.name}${t.due ? `, entrega ${fmtDay(t.due)}${t.time ? ` até ${fmtTime(t.time)}` : ''}` : ''}`, href: `#/pessoa/${p.id}/demandas` }))),
-    ...state.people.flatMap((p) => p.meetings.map((m) => ({ g: 'Reuniões', emoji: '📅', t: m.title, s: `${p.name}, ${fmtDay(m.date)}${m.time ? ` às ${fmtTime(m.time)}` : ''}`, body: `${m.agenda || ''} ${m.with || ''}`, href: `#/pessoa/${p.id}/reunioes` }))),
-    ...state.people.flatMap((p) => p.notes.map((n) => ({ g: 'Anotações', emoji: '📝', t: n.title || 'Anotação sem título', s: `Anotações de ${p.name}`, body: plainText(n.html), href: `#/nota/${p.id}/${n.id}` }))),
-    ...state.folders.flatMap((f) => f.pages.map((pg) => ({ g: 'Páginas', emoji: pg.icon, t: pg.title || 'Sem título', s: f.name, body: plainText(pg.html), href: `#/pagina/${pg.id}` }))),
+    ...state.tasks.map((t) => ({ g: 'Demandas', ic: icon(t.status === 'done' ? 'check' : 'list'), t: t.title, s: [findSector(t.sectorId)?.name || 'Sem setor', ST[t.status].label, findPerson(t.assignee)?.name].filter(Boolean).join(', '), body: t.desc, href: t.sectorId ? `#/setor/${t.sectorId}` : '#/demandas', task: t.id })),
+    ...state.sectors.map((s) => ({ g: 'Setores', ic: `<span class="dot" style="--c:${s.color}"></span>`, t: s.name, s: s.fronts.map((f) => f.name).join(', '), href: `#/setor/${s.id}` })),
+    ...state.people.map((p) => ({ g: 'Pessoas', ic: avatar(p), t: p.name, s: 'Perfil', href: `#/pessoa/${p.id}` })),
+    ...state.people.flatMap((p) => p.meetings.map((m) => ({ g: 'Reuniões', ic: icon('calendar'), t: m.title, s: `${p.name}, ${fmtDay(m.date)}${m.time ? ` às ${fmtTime(m.time)}` : ''}`, body: `${m.agenda || ''} ${m.with || ''}`, href: `#/pessoa/${p.id}/reunioes` }))),
+    ...state.people.flatMap((p) => p.notes.map((n) => ({ g: 'Anotações', ic: icon('note'), t: n.title || 'Anotação sem título', s: `Anotações de ${p.name}`, body: plainText(n.html), href: `#/nota/${p.id}/${n.id}` }))),
+    ...state.folders.flatMap((f) => f.pages.map((pg) => ({ g: 'Páginas', ic: pg.icon, t: pg.title || 'Sem título', s: f.name, body: plainText(pg.html), href: `#/pagina/${pg.id}` }))),
   ];
   const dlg = document.createElement('dialog');
   dlg.className = 'modal search';
   dlg.setAttribute('aria-label', 'Buscar');
-  dlg.innerHTML = `<div class="search-box">${icon('search')}<input placeholder="Buscar pessoas, demandas, reuniões, anotações e páginas" aria-label="Buscar" role="combobox" aria-controls="results" aria-expanded="true" autocomplete="off"><kbd>Esc</kbd></div><ul class="results" id="results" role="listbox"></ul>`;
+  dlg.innerHTML = `<div class="search-box">${icon('search')}<input placeholder="Buscar demandas, setores, pessoas e páginas" aria-label="Buscar" role="combobox" aria-controls="results" aria-expanded="true" autocomplete="off"><kbd>Esc</kbd></div><ul class="results" id="results" role="listbox"></ul>`;
   document.body.append(dlg);
   const input = $('input', dlg);
   const out = $('.results', dlg);
   let sel = 0;
-  const hl = (text, q) => {
-    if (!q) return esc(text);
-    const i = fold(text).indexOf(q);
-    if (i < 0) return esc(text);
-    return `${esc(text.slice(0, i))}<mark>${esc(text.slice(i, i + q.length))}</mark>${esc(text.slice(i + q.length))}`;
-  };
-  const snippet = (body, q) => {
-    const i = fold(body).indexOf(q);
-    if (i < 0) return null;
-    const start = Math.max(0, i - 30);
-    return (start ? '…' : '') + hl(body.slice(start, i + q.length + 50), q);
-  };
+  let list = [];
+  const hl = (text, q) => { if (!q) return esc(text); const i = fold(text).indexOf(q); if (i < 0) return esc(text); return `${esc(text.slice(0, i))}<mark>${esc(text.slice(i, i + q.length))}</mark>${esc(text.slice(i + q.length))}`; };
+  const snippet = (body, q) => { const i = fold(body).indexOf(q); if (i < 0) return null; const st = Math.max(0, i - 30); return (st ? '…' : '') + hl(body.slice(st, i + q.length + 50), q); };
   function update() {
     const q = fold(input.value.trim());
-    let list;
-    if (!q) list = items.filter((x) => x.g === 'Pessoas' || x.g === 'Páginas').slice(0, 8);
-    else list = items.filter((x) => fold(x.t).includes(q) || (x.body && fold(x.body).includes(q))).slice(0, 30);
+    list = q ? items.filter((x) => fold(x.t).includes(q) || (x.body && fold(x.body).includes(q)) || (x.g === 'Demandas' && fold(x.s).includes(q))).slice(0, 40)
+      : items.filter((x) => x.g === 'Setores' || x.g === 'Pessoas').slice(0, 10);
     sel = 0;
     if (!list.length) { out.innerHTML = `<li class="none">Nada encontrado para "${esc(input.value)}". Tente outra palavra.</li>`; return; }
     let g = '';
     out.innerHTML = list.map((x, i) => {
-      const head = x.g !== g ? `<li class="group" role="presentation">${q ? x.g : x.g === 'Pessoas' ? 'Equipe' : 'Páginas'}</li>` : '';
+      const head = x.g !== g ? `<li class="grp" role="presentation">${x.g}</li>` : '';
       g = x.g;
       const sub = (q && x.body && !fold(x.t).includes(q) && snippet(x.body, q)) || esc(x.s);
-      return `${head}<li role="option"><a href="${x.href}" data-i="${i}"><span class="emoji">${x.emoji}</span><span class="grow"><span class="t">${hl(x.t, q)}</span><span class="s">${sub}</span></span></a></li>`;
+      return `${head}<li role="option"><a href="${x.href}" data-i="${i}"><span class="ic">${x.ic}</span><span class="grow"><span class="t">${hl(x.t, q)}</span><span class="s">${sub}</span></span></a></li>`;
     }).join('');
     mark();
   }
   const links = () => $$('a', out);
   function mark() { links().forEach((a, i) => { a.classList.toggle('sel', i === sel); a.setAttribute('aria-selected', i === sel); }); links()[sel]?.scrollIntoView({ block: 'nearest' }); }
+  const choose = (i) => { const x = list[i]; dlg.close(); go(x.href); if (x.task) openTask(x.task); };
   input.addEventListener('input', update);
   input.addEventListener('keydown', (e) => {
     const n = links().length;
     if (e.key === 'ArrowDown') { e.preventDefault(); sel = (sel + 1) % n; mark(); }
     if (e.key === 'ArrowUp') { e.preventDefault(); sel = (sel - 1 + n) % n; mark(); }
-    if (e.key === 'Enter' && n) { e.preventDefault(); const h = links()[sel].getAttribute('href'); dlg.close(); go(h); }
+    if (e.key === 'Enter' && n) { e.preventDefault(); choose(sel); }
   });
-  out.addEventListener('click', (e) => { if (e.target.closest('a')) dlg.close(); });
+  out.addEventListener('click', (e) => { const a = e.target.closest('a'); if (a) { e.preventDefault(); e.stopPropagation(); choose(+a.dataset.i); } });
   out.addEventListener('mousemove', (e) => { const a = e.target.closest('a'); if (a && +a.dataset.i !== sel) { sel = +a.dataset.i; mark(); } });
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', () => dlg.remove());
@@ -732,7 +1204,7 @@ function openSearch() {
 async function openSettings() {
   const res = await modal({
     title: 'Dados e backup',
-    body: `<p>Tudo que a equipe escreve fica salvo neste navegador, neste computador. Para levar os dados para outro lugar ou guardar uma cópia, exporte um backup.</p>
+    body: `<p>Por enquanto, tudo fica salvo neste navegador. Para guardar uma cópia ou levar para outro computador, exporte ou copie um backup.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
         <button type="button" class="btn ghost" id="exp">Exportar backup</button>
         <button type="button" class="btn ghost" id="copy-bk">Copiar backup</button>
@@ -740,9 +1212,9 @@ async function openSettings() {
         <input type="file" id="imp" accept="application/json,.json" hidden>
       </div>`,
     actions: [{ label: 'Apagar tudo', kind: 'danger', left: true, onClick: () => 'reset' }, { label: 'Fechar', kind: 'primary' }],
-  }).then((r) => r);
+  });
   if (res === 'reset') {
-    const ok = await confirmBox('Apagar todos os dados?', 'Perfis, demandas, reuniões, anotações e páginas serão apagados deste navegador. As páginas de exemplo voltam.', 'Apagar tudo');
+    const ok = await confirmBox('Apagar todos os dados?', 'Demandas, setores, pessoas, reuniões, anotações e páginas serão apagados deste navegador. Os exemplos voltam.', 'Apagar tudo');
     if (!ok) return;
     const snap = snapshot();
     state = seed(); flush(); go('#/'); toast('Dados apagados', snap);
@@ -750,29 +1222,25 @@ async function openSettings() {
 }
 document.addEventListener('click', (e) => {
   if (e.target.id === 'exp') {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
     a.download = `gloow-base-backup-${todayISO()}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     toast('Backup exportado');
   }
-});
-document.addEventListener('click', (e) => {
-  if (e.target.id !== 'copy-bk') return;
-  navigator.clipboard.writeText(JSON.stringify(state, null, 2))
-    .then(() => toast('Backup copiado. Cole num arquivo .json para guardar.'))
-    .catch(() => toast('O navegador bloqueou a cópia. Use Exportar backup.'));
+  if (e.target.id === 'copy-bk') {
+    navigator.clipboard.writeText(JSON.stringify(state, null, 2))
+      .then(() => toast('Backup copiado. Cole num arquivo .json para guardar.'))
+      .catch(() => toast('O navegador bloqueou a cópia. Use Exportar backup.'));
+  }
 });
 document.addEventListener('change', (e) => {
   if (e.target.id !== 'imp' || !e.target.files[0]) return;
   e.target.files[0].text().then((txt) => {
     try {
-      const d = JSON.parse(txt);
-      if (!Array.isArray(d.people) || !Array.isArray(d.folders)) throw new Error('formato');
       const snap = snapshot();
-      state = d; flush();
+      state = migrate(JSON.parse(txt)); flush();
       e.target.closest('dialog')?.close();
       go('#/'); toast('Backup importado', snap);
     } catch { toast('Esse arquivo não é um backup do Gloow Base. Escolha o arquivo .json exportado aqui.'); }
@@ -784,8 +1252,38 @@ const actions = {
   'toggle-sidebar': () => { $('#sidebar').classList.toggle('open'); $('.scrim').classList.toggle('show'); },
   search: openSearch,
   settings: openSettings,
+  'choose-me': chooseMe,
+  'set-me': (el) => { state.me = el.dataset.id; save(); go(`#/pessoa/${el.dataset.id}`); },
   'add-person': () => personForm(),
   'edit-person': (el) => personForm(findPerson(el.dataset.id)),
+  'add-sector': () => sectorForm(),
+  'edit-sector': (el) => sectorForm(findSector(el.dataset.id)),
+  'add-front': async (el) => {
+    const sec = findSector(el.dataset.id);
+    const name = await askText(`Nova frente em ${sec.name}`, 'Nome da frente', '', 'Criar frente');
+    if (!name) return;
+    const f = { id: uid(), name };
+    sec.fronts.push(f); save(); go(`#/setor/${sec.id}/${f.id}`);
+  },
+  'open-task': (el) => openTask(el.dataset.id),
+  'toggle-done': (el) => {
+    const t = findTask(el.dataset.id);
+    setStatus(t, t.status === 'done' ? 'todo' : 'done');
+    render();
+    if (t.status === 'done') { $(`.row[data-task="${t.id}"]`)?.classList.add('just-done'); toast('Demanda concluída'); }
+  },
+  'toggle-done-group': () => { ui.doneOpen = !ui.doneOpen; render(); },
+  'set-view': (el) => { ui.view = el.dataset.v; render(); },
+  'clear-examples': async () => {
+    const ok = await confirmBox('Remover as demandas de exemplo?', 'Os setores e frentes continuam. Só as demandas de exemplo e a atividade delas saem.', 'Remover exemplos');
+    if (!ok) return;
+    const snap = snapshot();
+    state.tasks = state.tasks.filter((t) => !t.example);
+    state.activity = state.activity.filter((a) => !a.example);
+    state.sectors.forEach((s) => syncMilestones(s, state, true));
+    save(); render(); toast('Exemplos removidos', snap);
+  },
+  'clock-open': (el) => openClock(el),
 
   'toggle-folder': (el) => { const f = state.folders.find((x) => x.id === el.dataset.id); f.open = !f.open; save(); renderSidebar(); },
   'add-folder': async () => {
@@ -820,12 +1318,8 @@ const actions = {
     f.pages.push(pg); f.open = true; save(); go(`#/pagina/${pg.id}`);
   },
   'pick-icon': async () => {
-    const r = route(); const { doc } = docFor(r);
-    const pick = await modal({
-      title: 'Escolha um ícone',
-      body: `<div class="emoji-grid">${EMOJIS.map((e) => `<button type="button" data-emoji="${e}" aria-label="${e}">${e}</button>`).join('')}</div>`,
-      actions: [{ label: 'Cancelar' }],
-    });
+    const { doc } = docFor(route());
+    const pick = await modal({ title: 'Escolha um ícone', body: `<div class="emoji-grid">${EMOJIS.map((e) => `<button type="button" data-emoji="${e}" aria-label="${e}">${e}</button>`).join('')}</div>`, actions: [{ label: 'Cancelar' }] });
     if (pick) { doc.icon = pick; doc.updated = now(); save(); render(); }
   },
   'del-doc': async () => {
@@ -834,170 +1328,101 @@ const actions = {
     const ok = await confirmBox(`Apagar esta ${what}?`, `"${doc.title || 'Sem título'}" será apagada. Você pode desfazer logo em seguida.`, `Apagar ${what}`);
     if (!ok) return;
     const snap = snapshot();
-    if (folder) folder.pages = folder.pages.filter((x) => x !== doc);
-    else person.notes = person.notes.filter((x) => x !== doc);
-    save();
-    go(person ? `#/pessoa/${person.id}/anotacoes` : '#/');
+    if (folder) folder.pages = folder.pages.filter((x) => x !== doc); else person.notes = person.notes.filter((x) => x !== doc);
+    save(); go(person ? `#/pessoa/${person.id}/anotacoes` : '#/');
     toast(r.kind === 'note' ? 'Anotação apagada' : 'Página apagada', snap);
-  },
-
-  'clock-open': (el) => {
-    const wrap = el.closest('.clock');
-    const open = $('.clock-pop', wrap);
-    closeClocks();
-    if (open) return;
-    const input = $('input', wrap);
-    const ROW = 40;
-    const [h0, m0] = (input.value || '09:00').split(':');
-    const hours = Array.from({ length: 24 }, (_, i) => pad(i));
-    const mins = Array.from({ length: 60 }, (_, i) => pad(i));
-    const wheel = (items, cur, label, key) => `<div class="wheel" data-w="${key}" tabindex="0" role="listbox" aria-label="${label}">
-      <div class="wheel-pad"></div>${items.map((x) => `<div class="wheel-item${x === cur ? ' on' : ''}" role="option" data-v="${x}" aria-selected="${x === cur}">${x}</div>`).join('')}<div class="wheel-pad"></div></div>`;
-    const pop = document.createElement('div');
-    pop.className = 'clock-pop wheel-pop';
-    pop.setAttribute('role', 'dialog');
-    pop.setAttribute('aria-label', 'Escolher horário');
-    pop.innerHTML = `<div class="wheel-title">${esc(el.getAttribute('aria-label'))}</div>
-      <div class="wheels">${wheel(hours, h0, 'Hora', 'h')}<span class="wheel-colon" aria-hidden="true">:</span>${wheel(mins, m0, 'Minutos', 'm')}</div>
-      <div class="clock-foot"><button type="button" data-clear>Sem horário</button><button type="button" data-ok class="ok">Pronto</button></div>`;
-    wrap.append(pop);
-    el.setAttribute('aria-expanded', 'true');
-
-    const wheels = $$('.wheel', pop);
-    const val = { h: h0, m: m0 };
-    let ready = false;
-    const set = (v) => {
-      input.value = v;
-      el.classList.toggle('has', !!v);
-      $('span', el).textContent = v ? fmtTime(v) : el.getAttribute('aria-label');
-    };
-    // efeito de rodinha: itens longe do centro giram e somem
-    const paint = (w) => {
-      const center = w.scrollTop + w.clientHeight / 2;
-      $$('.wheel-item', w).forEach((it) => {
-        const d = (it.offsetTop + ROW / 2 - center) / ROW;
-        it.style.transform = `rotateX(${Math.max(-70, Math.min(70, -d * 22))}deg)`;
-        it.style.opacity = Math.max(0.18, 1 - Math.abs(d) * 0.3);
-      });
-    };
-    wheels.forEach((w) => {
-      const key = w.dataset.w;
-      const items = $$('.wheel-item', w);
-      w.scrollTop = items.findIndex((it) => it.dataset.v === val[key]) * ROW;
-      paint(w);
-      let t;
-      w.addEventListener('scroll', () => {
-        paint(w);
-        const i = Math.max(0, Math.min(items.length - 1, Math.round(w.scrollTop / ROW)));
-        const v = items[i].dataset.v;
-        if (v !== val[key]) {
-          items.forEach((it) => { const on = it === items[i]; it.classList.toggle('on', on); it.setAttribute('aria-selected', on); });
-          val[key] = v;
-        }
-        clearTimeout(t);
-        t = setTimeout(() => { if (ready) set(`${val.h}:${val.m}`); }, 80);
-      }, { passive: true });
-      w.addEventListener('click', (e) => {
-        const it = e.target.closest('.wheel-item');
-        if (it) w.scrollTo({ top: items.indexOf(it) * ROW, behavior: 'smooth' });
-      });
-      w.addEventListener('keydown', (e) => {
-        const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 5, PageUp: -5 }[e.key];
-        if (step) { e.preventDefault(); w.scrollTo({ top: w.scrollTop + step * ROW, behavior: 'smooth' }); }
-        if (e.key === 'Enter') { e.preventDefault(); set(`${val.h}:${val.m}`); closeClocks(); el.focus(); }
-      });
-    });
-    requestAnimationFrame(() => { ready = true; });
-    pop.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const b = e.target.closest('button');
-      if (!b) return;
-      set('clear' in b.dataset ? '' : `${val.h}:${val.m}`);
-      closeClocks(); el.focus();
-    });
-    wheels[0].focus();
-  },
-  filter: (el) => { ui.taskFilter = el.dataset.f; render(); },
-  'toggle-task': (el) => {
-    const t = findPerson(el.dataset.p).tasks.find((x) => x.id === el.dataset.id);
-    t.done = !t.done; t.doneAt = t.done ? now() : null; save();
-    render();
-    if (t.done) $(`.task[data-id="${t.id}"]`)?.classList.add('just-done');
-    toast(t.done ? 'Demanda concluída' : 'Demanda reaberta');
-  },
-  'del-task': (el) => {
-    const p = findPerson(el.dataset.p); const snap = snapshot();
-    p.tasks = p.tasks.filter((x) => x.id !== el.dataset.id); save(); render(); toast('Demanda apagada', snap);
   },
   'add-meet': (el) => meetingForm(findPerson(el.dataset.p)),
   'edit-meet': (el) => { const p = findPerson(el.dataset.p); meetingForm(p, p.meetings.find((x) => x.id === el.dataset.id)); },
-  'toggle-meet': (el) => {
-    const m = findPerson(el.dataset.p).meetings.find((x) => x.id === el.dataset.id);
-    m.done = !m.done; save(); render(); toast(m.done ? 'Reunião marcada como realizada' : 'Reunião reaberta');
-  },
-  'del-meet': (el) => {
-    const p = findPerson(el.dataset.p); const snap = snapshot();
-    p.meetings = p.meetings.filter((x) => x.id !== el.dataset.id); save(); render(); toast('Reunião apagada', snap);
-  },
-  'add-note': (el) => {
-    const p = findPerson(el.dataset.p);
-    const n = { id: uid(), title: '', html: '', color: '#FFFFFF', pinned: false, updated: now() };
-    p.notes.push(n); save(); go(`#/nota/${p.id}/${n.id}`);
-  },
+  'toggle-meet': (el) => { const m = findPerson(el.dataset.p).meetings.find((x) => x.id === el.dataset.id); m.done = !m.done; save(); render(); toast(m.done ? 'Reunião marcada como realizada' : 'Reunião reaberta'); },
+  'del-meet': (el) => { const p = findPerson(el.dataset.p); const snap = snapshot(); p.meetings = p.meetings.filter((x) => x.id !== el.dataset.id); save(); render(); toast('Reunião apagada', snap); },
+  'add-note': (el) => { const p = findPerson(el.dataset.p); const n = { id: uid(), title: '', html: '', color: '#FFFFFF', pinned: false, updated: now() }; p.notes.push(n); save(); go(`#/nota/${p.id}/${n.id}`); },
   'note-color': (el) => { const { doc } = docFor(route()); doc.color = el.dataset.c; save(); render(); },
   'pin-note': () => { const { doc } = docFor(route()); doc.pinned = !doc.pinned; save(); render(); toast(doc.pinned ? 'Anotação fixada no topo' : 'Anotação desafixada'); },
 };
 
+/* ───────── Eventos ───────── */
 document.addEventListener('click', (e) => {
   const emoji = e.target.closest('[data-emoji]');
   if (emoji) { emoji.closest('dialog')._finish(emoji.dataset.emoji); return; }
+  const pick = e.target.closest('[data-pick]');
+  if (pick) { pick.closest('dialog')._finish(pick.dataset.pick); return; }
+  if (!e.target.closest('.clock')) closeClocks();
   const el = e.target.closest('[data-act]');
-  if (!el || !actions[el.dataset.act]) return;
-  if (el.tagName === 'A') e.preventDefault();
-  e.stopPropagation();
-  actions[el.dataset.act](el, e);
+  if (el && actions[el.dataset.act]) {
+    if (el.tagName === 'A') e.preventDefault();
+    actions[el.dataset.act](el, e);
+    return;
+  }
+  const a = e.target.closest('a[href^="#"]');
+  if (a && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); go(a.getAttribute('href')); }
 });
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('.clock-pop')) { e.preventDefault(); e.stopPropagation(); const b = $('.clock-pop').parentElement.querySelector('.clock-btn'); closeClocks(); b?.focus(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); return; }
   const el = e.target.closest?.('[data-act][role=button]');
   if (el && (e.key === 'Enter' || e.key === ' ') && e.target === el) { e.preventDefault(); actions[el.dataset.act](el, e); }
-  if (e.target.matches?.('[data-edit="task"]') && e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
   if (e.key === 'Escape' && $('#sidebar').classList.contains('open')) closeSidebar();
-});
+}, true);
 document.addEventListener('submit', (e) => {
-  const form = e.target.closest('[data-form="add-task"]');
+  const form = e.target.closest('[data-form="capture"]');
   if (!form) return;
   e.preventDefault();
-  const title = form.title.value.trim();
-  if (!title) return;
-  const p = findPerson(form.dataset.id);
-  const time = form.time.value || '';
-  let due = '';
-  if (form.due.value.trim()) {
-    due = resolveDay(form.due.value);
-    if (!due) { toast('Digite um dia entre 1 e 31, por exemplo 21.'); form.due.focus(); return; }
-  } else if (time) due = todayISO();
-  p.tasks.push({ id: uid(), title, due, time, done: false, created: now(), doneAt: null });
-  if (ui.taskFilter === 'concluidas') ui.taskFilter = 'abertas';
-  save(); render();
-  $('[data-form="add-task"] input[name=title]').focus();
+  const raw = form.q.value.trim();
+  if (!raw) return;
+  const p = parseCapture(raw, { sector: form.dataset.sector, front: form.dataset.front, person: form.dataset.person });
+  if (!p.title) { toast('Escreva o que precisa ser feito antes dos atalhos.'); return; }
+  const t = addTask(p);
+  render();
+  toast(`Demanda criada${findSector(t.sectorId) ? ` em ${findSector(t.sectorId).name}` : ''}`);
+  $('[data-form="capture"] input[name=q]')?.focus();
 });
-document.addEventListener('focusout', (e) => {
-  if (!e.target.matches?.('[data-edit="task"]')) return;
-  const t = findPerson(e.target.dataset.p)?.tasks.find((x) => x.id === e.target.dataset.id);
-  if (!t) return;
-  const v = e.target.textContent.trim();
-  if (!v) { e.target.textContent = t.title; return; }
-  if (v !== t.title) { t.title = v; save(); renderSidebar(); }
+document.addEventListener('input', (e) => {
+  const form = e.target.closest?.('[data-form="capture"]');
+  if (!form) return;
+  $('[data-hint]', form).innerHTML = capturePreview(parseCapture(form.q.value, { sector: form.dataset.sector, front: form.dataset.front, person: form.dataset.person }));
 });
-function closeClocks() {
-  $$('.clock-pop').forEach((pop) => { pop.parentElement.querySelector('.clock-btn')?.setAttribute('aria-expanded', 'false'); pop.replaceWith(); });
-}
-document.addEventListener('click', (e) => { if (!e.target.closest('.clock')) closeClocks(); });
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && $('.clock-pop')) { e.preventDefault(); e.stopPropagation(); const b = $('.clock-pop').parentElement.querySelector('.clock-btn'); closeClocks(); b?.focus(); }
-}, true);
+document.addEventListener('change', (e) => {
+  const st = e.target.closest?.('[data-status]');
+  if (st && !st.closest('dialog')) {
+    const t = findTask(st.dataset.status);
+    setStatus(t, st.value);
+    render();
+    toast(st.value === 'done' ? 'Demanda concluída' : `Status: ${ST[st.value].label}`);
+    return;
+  }
+  const f = e.target.closest?.('[data-filter]');
+  if (f) { ui[f.dataset.filter] = f.value; render(); }
+});
+// arrastar no quadro
+document.addEventListener('dragstart', (e) => {
+  const c = e.target.closest?.('[data-drag]');
+  if (!c) return;
+  e.dataTransfer.setData('text/plain', c.dataset.drag);
+  e.dataTransfer.effectAllowed = 'move';
+  c.classList.add('dragging');
+});
+document.addEventListener('dragend', (e) => { e.target.closest?.('[data-drag]')?.classList.remove('dragging'); $$('.col.over').forEach((c) => c.classList.remove('over')); });
+document.addEventListener('dragover', (e) => {
+  const col = e.target.closest?.('[data-col]');
+  if (!col) return;
+  e.preventDefault();
+  $$('.col.over').forEach((c) => c !== col && c.classList.remove('over'));
+  col.classList.add('over');
+});
+document.addEventListener('drop', (e) => {
+  const col = e.target.closest?.('[data-col]');
+  if (!col) return;
+  e.preventDefault();
+  const t = findTask(e.dataTransfer.getData('text/plain'));
+  if (!t || t.status === col.dataset.col) { col.classList.remove('over'); return; }
+  setStatus(t, col.dataset.col);
+  render();
+  toast(t.status === 'done' ? 'Demanda concluída' : `Status: ${ST[t.status].label}`);
+});
 function closeSidebar() { $('#sidebar').classList.remove('open'); $('.scrim').classList.remove('show'); }
 
+state = load();
+flush();
 render();
 })();

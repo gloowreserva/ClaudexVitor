@@ -1,14 +1,15 @@
 # Gloow Base
 
-Protótipo do caderno interno da equipe Gloow: um misto de Notion e Google Keep.
+Protótipo do app de gestão da equipe Gloow: demandas da empresa organizadas por setor, com acompanhamento de progresso.
 
-- **Equipe:** cada pessoa cria o próprio perfil, com três abas:
-  - **Demandas:** o que precisa ser feito, com prazo.
-  - **Reuniões:** agendadas e realizadas.
-  - **Anotações:** em cartões coloridos.
-- **Números no topo do perfil:** demandas concluídas, reuniões realizadas e reuniões agendadas.
-- **Pastas e páginas:** editor de texto com títulos, listas, checklist e citação.
-- **Busca:** encontra qualquer coisa (`Ctrl K` ou `⌘ K`).
+- **Visão geral:** números da empresa, progresso de cada setor, o que precisa de atenção e a atividade recente.
+- **Setores e frentes:** Aplicativo, Tráfego, Criativos e Copy, Social e Gestão. Dá para criar, renomear e apagar setores e frentes.
+- **Demandas:** cada uma tem status (A fazer, Fazendo, Em revisão, Feito), responsável, prazo (dia e horário), prioridade e descrição. Aparecem em lista ou em quadro com arrastar e soltar.
+- **Captura rápida:** `Roteiro do lançamento @Vitor #criativos dia 21 15h !alta`.
+- **Atividade:** registra conclusões e mudanças. Avisa quando um setor chega a 50%, 80% ou 100% das demandas concluídas.
+- **Equipe e Minhas demandas:** carga de cada pessoa. O perfil tem demandas, reuniões e anotações.
+- **Páginas:** editor de texto para processos e documentação.
+- **Busca:** `Ctrl K` ou `⌘ K`.
 
 ## Como abrir
 
@@ -41,4 +42,4 @@ Ficam no próprio navegador (localStorage), no seu computador. Não tem login, b
 - `styles.css`: visual (paleta tirada da logo)
 - `app.js`: toda a lógica
 - `assets/logo.png`: logo do Gloow App
-- `fonts/`: Bricolage Grotesque e Figtree, incluídas para funcionar offline
+- `fonts/`: Schibsted Grotesk e Figtree, incluídas para funcionar offline
